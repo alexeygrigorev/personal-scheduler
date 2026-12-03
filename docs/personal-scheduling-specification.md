@@ -333,7 +333,7 @@ Production readiness depends on an end-to-end demonstration that the deployed sc
 
 ## 11. Conferencing and meeting location
 
-Each event type must have an explicit location mode. Support host-entered location/instructions or a fixed meeting URL in the first release. Automatic Google Meet generation is the proposed additional mode when Google Calendar and the selected calendar support it. Automatic Zoom meeting creation (`auto_zoom`) is now supported: the meeting is created through Dapier's `zoom-meetings` connection exactly like calendar access — Zoom OAuth lives in Dapier, the scheduler holds only short-lived tokens in memory.
+Each event type must have an explicit location mode. Support host-entered location/instructions or a fixed meeting URL in the first release. Automatic Google Meet generation is the proposed additional mode when Google Calendar and the selected calendar support it. Automatic Zoom meetings (`auto_zoom`) use Dapier's `zoom-api` connection with a meeting-only grant. Dapier holds the Zoom credentials and returns the meeting ID and join URL.
 
 For automatic conferencing, generate a unique conference per booking and preserve it on a simple time reschedule when appropriate. Google conference creation is asynchronous and exposes pending/success/failure states; do not assume a link is available immediately with the event response. [S6]
 
@@ -519,7 +519,7 @@ Before publishing availability, configure the following. Missing values may be r
 | Availability | Host supplies weekly hours, breaks, holidays, overrides, and any special long-session windows. |
 | Timezone | `Europe/Berlin` proposed. |
 | Scheduling defaults | 30-minute grid, 12-hour notice, 60-day horizon, zero buffers, unlimited daily count/minutes until configured. |
-| Location/conferencing | Host chooses fixed instructions/link, automatic Meet, or automatic Zoom (via the Dapier `zoom-meetings` connection). |
+| Location/conferencing | Host chooses fixed instructions/link, automatic Meet, or automatic Zoom (via Dapier's `zoom-api` connection). |
 | Email | Verify outbound capability, sender identity, host notification address, and reminder settings. |
 | Public domain and privacy | Host supplies canonical base URL, contact fallback, retention policy, and final visibility choices. |
 

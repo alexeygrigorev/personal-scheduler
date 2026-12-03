@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 from scheduler import config, http, oidc, render, security, service, store, wiring
 from scheduler.calendar import AuthLost, CalendarError
-from scheduler.dapier import (DapierError, GrantDenied, InsufficientScope)
+from scheduler.dapier import DapierError, GrantDenied
 from scheduler.http import HttpError
 from scheduler.models import EventType, parse_iso, validate_host
 
@@ -298,21 +298,16 @@ def _admin_api(event, segments, method, email):
     if segments == ["zoom"] and method == "GET":
         from scheduler.dapier import ZOOM_CONNECTION_ID
         from scheduler.zoom import REQUIRED_ZOOM_SCOPES
-        # The probe answers the console's only real question — is the Zoom
-        # connection usable right now, and whose Zoom account answers.
-        # An ungranted connection is "not_connected", not an outage.
         status = {"connection_ref": ZOOM_CONNECTION_ID, "expected_provider": "zoom",
                   "expected_account": "", "scopes": REQUIRED_ZOOM_SCOPES,
                   "health": "not_configured"}
         dapier = wiring.get()[0]
         if dapier is not None:
             try:
-                access = dapier.get_access(ZOOM_CONNECTION_ID, REQUIRED_ZOOM_SCOPES)
-                status["expected_account"] = access.account
-                status["health"] = "ok"
-            except (GrantDenied, InsufficientScope):
-                # No grant, or a consent that carried fewer scopes: both are
-                # operator-fixable reconnects, not outages.
+                probe = dapier.zoom_request("status")
+                status["expected_account"] = probe.get("account", "")
+                status["health"] = probe.get("health", "unavailable")
+            except GrantDenied:
                 status["health"] = "not_connected"
             except DapierError:
                 status["health"] = "unavailable"
@@ -326,8 +321,7 @@ def _admin_api(event, segments, method, email):
         except GrantDenied as exc:
             raise HttpError(
                 409, "connect_denied",
-                "Dapier refused the Zoom connect start — the zoom-meetings "
-                "connection or its agent grant is missing.") from exc
+                "Check the scheduler's access grant on the Zoom account in Dapier.") from exc
         return http.json_response(200, {"authorize_url": authorize_url})
     if segments == ["settings"] and method == "GET":
         return http.json_response(200, {"host": store.get_host()})
@@ -400,6 +394,8 @@ def lambda_handler(event, _context):
 
         email = _signed_in(event)
         if not email:
+            if path == "/admin/api/zoom/connect" and http.method(event) == "POST":
+                raise HttpError(401, "sign_in_required", "Refresh the page and sign in again.")
             # The console's front door shows where the click leads instead of
             # bouncing through two redirects to the identity provider; deep
             # links keep the silent redirect so the `next` target survives.

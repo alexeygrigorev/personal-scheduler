@@ -1,6 +1,4 @@
-"""The Zoom port: raw-HTTPS request shapes, per-operation token use, and the
-failure taxonomy the booking lifecycle relies on."""
-
+"""Zoom lifecycle over the meeting-only Dapier API."""
 import io
 import json
 import urllib.error
@@ -9,103 +7,82 @@ from datetime import datetime, timezone
 
 import pytest
 
-from scheduler import zoom as zoom_mod
-from scheduler.zoom import (InMemoryZoomMeetings, Meeting, RestZoomMeetings,
-                            ZoomAuthLost, ZoomError, ZoomNotFound,
-                            ZoomUnavailable, _zoom_time)
+from scheduler.dapier import HttpDapierClient
+from scheduler.zoom import (DapierZoomMeetings, InMemoryZoomMeetings, Meeting,
+                            ZoomAuthLost, ZoomError, ZoomUnavailable, _zoom_time)
+
 
 NOW = datetime(2026, 10, 6, 9, 0, tzinfo=timezone.utc)
+BROKER = "https://dapier.test/api/agent/connections/zoom-api/zoom-meetings/"
 
-REAL_URLOPEN = urllib.request.urlopen
+
+class Identity:
+    def bearer(self):
+        return "dap_scheduler"
 
 
-def _respond(status=200, payload=None, raw=b"", calls=None):
+def _port(monkeypatch, responses, calls=None):
+    responses = iter(responses)
+
     def fake_urlopen(request, timeout):
         if calls is not None:
             calls.append(request)
+        status, payload = next(responses)
+        body = io.BytesIO(json.dumps(payload).encode())
         if status >= 400:
-            raise urllib.error.HTTPError(request.full_url, status, "err", {},
-                                         io.BytesIO(json.dumps(payload or {}).encode()))
-        body = raw or json.dumps(payload or {}).encode()
-        return io.BytesIO(body)
-    return fake_urlopen
+            raise urllib.error.HTTPError(request.full_url, status, "err", {}, body)
+        return body
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    return DapierZoomMeetings(HttpDapierClient("https://dapier.test", "personal-scheduler",
+                                            identity=Identity()))
 
 
 def test_zoom_time_is_utc_suffix_form():
     assert _zoom_time(NOW) == "2026-10-06T09:00:00Z"
-    naive = datetime(2026, 10, 6, 9, 0)
-    assert _zoom_time(naive) == "2026-10-06T09:00:00Z"
+    assert _zoom_time(datetime(2026, 10, 6, 9, 0)) == "2026-10-06T09:00:00Z"
 
 
-def test_create_sends_scheduled_meeting_and_uses_the_token_supplier():
-    issued = []
-    tokens = lambda: f"tok-{len(issued.append(1) or issued)}"
+def test_create_requests_only_the_meeting_broker(monkeypatch):
     calls = []
-    port = RestZoomMeetings(tokens)
-    zoom_mod.urllib.request.urlopen = _respond(
-        payload={"id": 987654, "join_url": "https://zoom.test/j/987"}, calls=calls)
-    try:
-        meeting = port.create_meeting(topic="Chat: Ada", start=NOW, duration_min=30,
-                                      invitee_email="ada@example.com")
-    finally:
-        urllib.request.urlopen = REAL_URLOPEN
+    port = _port(monkeypatch, [(200, {"meeting": {
+        "id": 987654, "join_url": "https://zoom.test/j/987",
+    }})], calls)
+    meeting = port.create_meeting(topic="Chat: Ada", start=NOW, duration_min=30,
+                                  invitee_email="ada@example.com")
     assert meeting == Meeting(id="987654", join_url="https://zoom.test/j/987")
-    request = calls[0]
-    assert request.full_url == "https://api.zoom.us/v2/users/me/meetings"
+    request, = calls
+    assert request.full_url == BROKER + "create"
     assert request.get_method() == "POST"
-    body = json.loads(request.data.decode())
-    assert body["type"] == 2
-    assert body["start_time"] == "2026-10-06T09:00:00Z"
-    assert body["duration"] == 30
-    assert body["topic"] == "Chat: Ada"
-    # One fresh token per operation, carried as a bearer — never stored.
-    assert request.get_header("Authorization") == "Bearer tok-1"
+    assert json.loads(request.data) == {
+        "agent": "personal-scheduler", "start_time": "2026-10-06T09:00:00Z",
+        "duration": 30, "topic": "Chat: Ada",
+    }
+    assert request.get_header("Authorization") == "Bearer dap_scheduler"
 
 
-def test_failure_taxonomy_maps_http_codes():
-    port = RestZoomMeetings(lambda: "tok")
-    for status, exc_type in ((401, ZoomAuthLost), (403, ZoomAuthLost),
-                             (404, ZoomNotFound), (429, ZoomUnavailable),
-                             (500, ZoomUnavailable)):
-        zoom_mod.urllib.request.urlopen = _respond(status)
-        try:
-            with pytest.raises(exc_type):
-                port._request("GET", "/meetings/1")
-        finally:
-            urllib.request.urlopen = REAL_URLOPEN
+@pytest.mark.parametrize(("status", "error"), [
+    (401, ZoomAuthLost), (403, ZoomAuthLost), (409, ZoomAuthLost),
+    (404, ZoomUnavailable), (429, ZoomUnavailable), (500, ZoomUnavailable),
+])
+def test_failure_taxonomy_maps_broker_http_codes(monkeypatch, status, error):
+    port = _port(monkeypatch, [(status, {})])
+    with pytest.raises(error):
+        port.delete_meeting("42")
 
 
-def test_update_and_delete_target_the_meeting_and_delete_tolerates_gone():
-    port = RestZoomMeetings(lambda: "tok")
+def test_update_and_delete_target_existing_recorded_id(monkeypatch):
     calls = []
-    seen_statuses = iter((200, 204, 404))
-    zoom_mod.urllib.request.urlopen = _respond(calls=calls)
-    status_holder = {"value": next(seen_statuses)}
-
-    def fake(request, timeout):
-        calls.append(request)
-        status = status_holder["value"]
-        if status >= 400:
-            raise urllib.error.HTTPError(request.full_url, status, "err", {}, io.BytesIO(b"{}"))
-        return io.BytesIO(b"")
-
-    zoom_mod.urllib.request.urlopen = fake
-    try:
-        port.update_meeting("42", start=NOW, duration_min=60)
-        assert calls[-1].get_method() == "PATCH"
-        assert calls[-1].full_url == "https://api.zoom.us/v2/meetings/42"
-        assert json.loads(calls[-1].data.decode())["start_time"] == "2026-10-06T09:00:00Z"
-
-        status_holder["value"] = next(seen_statuses)
-        assert port.delete_meeting("42") is True
-        assert calls[-1].get_method() == "DELETE"
-        assert calls[-1].full_url == ("https://api.zoom.us/v2/meetings/42"
-                                      "?schedule_for_reminder=false")
-
-        status_holder["value"] = next(seen_statuses)
-        assert port.delete_meeting("42") is False  # already gone: idempotent
-    finally:
-        urllib.request.urlopen = REAL_URLOPEN
+    port = _port(monkeypatch, [(200, {"updated": True}), (200, {"deleted": True}),
+                               (200, {"deleted": False})], calls)
+    port.update_meeting("42", start=NOW, duration_min=60)
+    assert port.delete_meeting("42") is True
+    assert port.delete_meeting("42") is False
+    assert [request.full_url for request in calls] == [
+        BROKER + "update", BROKER + "delete", BROKER + "delete",
+    ]
+    assert [json.loads(request.data)["meeting_id"] for request in calls] == ["42"] * 3
+    assert json.loads(calls[0].data)["start_time"] == "2026-10-06T09:00:00Z"
 
 
 def test_memory_double_records_moves_and_deletes():

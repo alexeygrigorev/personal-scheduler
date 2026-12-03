@@ -5,7 +5,7 @@ from scheduler import render
 
 
 def _admin_js():
-    return (render.WEB_DIR / "admin.js").read_text()
+    return (render.WEB_DIR / "admin.js").read_text(encoding="utf-8")
 
 
 def test_successful_pause_toggles_keep_the_keyboard_on_the_fresh_toggle():

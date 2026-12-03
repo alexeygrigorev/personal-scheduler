@@ -54,3 +54,8 @@ Afterwards the admin console's Overview card does the rest: **Authorize with
 Google** sends the API-token identity to Dapier's connect endpoint and
 opens Google's consent screen directly (no Dapier sign-in), and the card's
 picker stores which of the account's writable calendars bookings go to.
+
+Zoom uses the existing Dapier connection `zoom-api`. Grant the scheduler
+identity `zoom_meetings` and `connect` on that connection. Dapier creates,
+reschedules and cancels meetings without returning a Zoom access token to
+the scheduler. It checks all three permissions before creating a meeting.

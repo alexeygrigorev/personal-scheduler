@@ -11,6 +11,7 @@
       headers: { "content-type": "application/json" },
       ...(options || {}),
     });
+    if (res.redirected) throw new Error("refresh the page and sign in again");
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const err = new Error((data.error && data.error.message) || `Request failed (${res.status})`);
@@ -269,37 +270,54 @@
     // The Zoom line rides in the same connection panel: meetings on
     // auto_zoom event types need this connection authorized, and the badge
     // answers "is it live" the same way the calendar line does.
-    const zoomLine = el("p");
+    const zoomLine = el("div");
     zoomLine.className = "conn-line dk-cluster";
-    zoomLine.appendChild(el("strong", "Zoom meetings "));
-    zoomLine.appendChild(healthBadge(zoom.health || "unknown"));
+    zoomLine.appendChild(el("strong", "Zoom meetings"));
+    zoomLine.appendChild(zoom.health === "not_connected"
+      ? badge("warn", "Authorization needed")
+      : healthBadge(zoom.health || "unknown"));
     if (zoom.expected_account) {
       zoomLine.appendChild(document.createTextNode(" · "));
       zoomLine.appendChild(document.createTextNode(zoom.expected_account));
     }
-    if (zoom.health !== "ok" && conn.connection_ref) {
-      const zoomAuth = el("button", "Authorize with Zoom");
+    if (zoom.connection_ref && zoom.health !== "ok") {
+      const zoomAuthLabel = "Authorize with Zoom";
+      const zoomAuth = el("button", zoomAuthLabel);
       zoomAuth.className = "btn sm dk-button dk-button--sm " + (conn.health === "ok"
         ? "dk-button--primary" : "dk-button--secondary");
       zoomAuth.type = "button";
+      const zoomError = el("p");
+      zoomError.className = "saved-note error visible";
+      zoomError.setAttribute("role", "alert");
+      function resetZoomAuth() {
+        zoomAuth.disabled = false;
+        zoomAuth.removeAttribute("aria-busy");
+        zoomAuth.textContent = zoomAuthLabel;
+      }
       zoomAuth.addEventListener("click", async () => {
-        // Same machine-identity hand-off as the Google button: the host
-        // approves on Zoom's own screen, never inside Dapier.
+        zoomError.remove();
         zoomAuth.disabled = true;
+        zoomAuth.setAttribute("aria-busy", "true");
+        zoomAuth.textContent = "Opening Zoom…";
         try {
-          const res = await call("/zoom/connect", { method: "POST", body: "{}" });
-          window.location.href = res.authorize_url;
+          const res = await call("/zoom/connect", {
+            method: "POST", body: "{}", signal: AbortSignal.timeout(15000),
+          });
+          if (!res.authorize_url) throw new Error("Zoom did not return a sign-in link");
+          const url = new URL(res.authorize_url);
+          if (url.origin !== "https://zoom.us" || url.pathname !== "/oauth/authorize") {
+            throw new Error("Zoom returned an invalid sign-in link");
+          }
+          window.addEventListener("pageshow", resetZoomAuth, { once: true });
+          window.location.assign(url.href);
         } catch (err) {
-          zoomAuth.disabled = false;
-          const note = el("span");
-          note.className = "saved-note error visible";
-          note.setAttribute("role", "alert");
-          note.textContent = `Could not start the authorization. ${cap(why(err))}.`;
-          zoomLine.appendChild(note);
-          setTimeout(() => note.remove(), 4000);
+          resetZoomAuth();
+          const detail = err.name === "TimeoutError" ? "The request timed out. Try again" : cap(why(err));
+          zoomError.textContent = `Could not open Zoom. ${detail}.`;
+          zoomLine.after(zoomError);
+          zoomAuth.focus();
         }
       });
-      zoomLine.appendChild(document.createTextNode(" "));
       zoomLine.appendChild(zoomAuth);
     }
     connPanel.appendChild(zoomLine);

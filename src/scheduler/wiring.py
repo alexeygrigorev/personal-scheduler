@@ -54,15 +54,9 @@ def get_zoom():
     if (not config.DAPIER_BASE_URL or not config.DAPIER_AGENT
             or not config.DAPIER_API_TOKEN_SECRET_NAME):
         return None
-    from .dapier import ZOOM_CONNECTION_ID
-    from .zoom import RestZoomMeetings, REQUIRED_ZOOM_SCOPES
+    from .zoom import DapierZoomMeetings
 
-    dapier = get()[0]
-
-    def supplier():
-        return dapier.get_access(ZOOM_CONNECTION_ID, REQUIRED_ZOOM_SCOPES).token
-
-    return RestZoomMeetings(supplier)
+    return DapierZoomMeetings(get()[0])
 
 
 class SqsSender:

@@ -532,7 +532,7 @@ def test_admin_zoom_status_and_connect(live):
     res = call(admin_handler.lambda_handler, "/admin/api/zoom", cookies=cookies)
     assert res.statusCode == 200
     data = json.loads(res["body"])
-    assert data["connection_ref"] == "zoom-meetings"
+    assert data["connection_ref"] == "zoom-api"
     assert data["expected_provider"] == "zoom"
     assert data["health"] == "not_connected"
     denied = call(admin_handler.lambda_handler, "/admin/api/zoom/connect",
@@ -540,16 +540,21 @@ def test_admin_zoom_status_and_connect(live):
     assert denied.statusCode == 409
     # The operator grants the connection to this scheduler's agent: the same
     # probe now answers ok, and the hand-off returns a consent URL.
-    wiring.get()[0].grants.add("zoom-meetings")
-    wiring.get()[0].scopes.extend(
-        ["meeting:write:meeting", "meeting:update:meeting", "meeting:delete:meeting"])
-    wiring.get()[0].scopes.extend(
-        ["meeting:write:meeting", "meeting:update:meeting", "meeting:delete:meeting"])
-    wiring.get()[0].scopes.extend(
-        ["meeting:write:meeting", "meeting:update:meeting", "meeting:delete:meeting"])
+    wiring.get()[0].grants.add("zoom-api")
+    wiring.get()[0].scopes.extend(["meeting:write:meeting", "meeting:update:meeting"])
+    missing = call(admin_handler.lambda_handler, "/admin/api/zoom", cookies=cookies)
+    assert json.loads(missing["body"])["health"] == "not_connected"
+    wiring.get()[0].scopes.append("meeting:delete:meeting")
     ok = call(admin_handler.lambda_handler, "/admin/api/zoom", cookies=cookies)
     assert json.loads(ok["body"])["health"] == "ok"
     connect = call(admin_handler.lambda_handler, "/admin/api/zoom/connect",
                    method="POST", body={}, cookies=cookies)
     assert connect.statusCode == 200
     assert "authorize_url" in json.loads(connect["body"])
+
+
+def test_zoom_connect_with_an_expired_admin_session_returns_an_api_error(live):
+    response = call(admin_handler.lambda_handler, "/admin/api/zoom/connect",
+                    method="POST", body={})
+    assert response.statusCode == 401
+    assert json.loads(response["body"])["error"]["code"] == "sign_in_required"

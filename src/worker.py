@@ -11,7 +11,6 @@ import logging
 
 from scheduler import dapier as dapier_mod
 from scheduler import service, store, wiring
-from scheduler.dapier import ZOOM_CONNECTION_ID
 
 logging.getLogger().setLevel(logging.INFO)
 
@@ -40,8 +39,7 @@ def _mark_health(provider, dapier_client):
         health["dapier"] = "not_configured"
     if dapier_client is not None:
         try:
-            dapier_client.get_access(ZOOM_CONNECTION_ID, [])
-            health["zoom"] = "ok"
+            health["zoom"] = dapier_client.zoom_request("status").get("health", "unavailable")
         except dapier_mod.GrantDenied:
             health["zoom"] = "not_connected"
         except Exception:

@@ -23,9 +23,8 @@ from dataclasses import dataclass
 
 CALENDAR_CONNECTION_ID = "google-calendar"
 
-# Zoom meetings ride the same agent API: the operator creates an OAuth
-# connection with this id in Dapier and grants it to the scheduler's agent.
-ZOOM_CONNECTION_ID = "zoom-meetings"
+# The scheduler has meeting-only access to the existing shared Zoom account.
+ZOOM_CONNECTION_ID = "zoom-api"
 
 
 class DapierError(Exception):
@@ -74,6 +73,9 @@ class DapierClient:
         provider account — the agent-API connect flow."""
         raise NotImplementedError
 
+    def zoom_request(self, operation: str, **fields) -> dict:
+        raise NotImplementedError
+
 
 class FakeDapierClient(DapierClient):
     """Scripted test double: renewal without refresh tokens, wrong-account
@@ -115,6 +117,14 @@ class FakeDapierClient(DapierClient):
     def start_connect(self, connection_id: str) -> str:
         self._check(connection_id, [])
         return self.connect_url
+
+    def zoom_request(self, operation: str, **fields) -> dict:
+        from .zoom import REQUIRED_ZOOM_SCOPES
+
+        self._check(ZOOM_CONNECTION_ID, [])
+        missing = sorted(set(REQUIRED_ZOOM_SCOPES) - set(self.scopes))
+        return {"account": self.account, "missing_scopes": missing,
+                "health": "not_connected" if missing else "ok"}
 
 
 class HttpDapierClient(DapierClient):
@@ -213,6 +223,30 @@ class HttpDapierClient(DapierClient):
         if not authorize_url:
             raise DapierError("dapier connect response had no authorize_url")
         return str(authorize_url)
+
+    def zoom_request(self, operation: str, **fields) -> dict:
+        """Use Dapier's meeting-only route. It never issues a Zoom token."""
+        if not self.base_url or not self.agent or self.identity is None:
+            raise DapierNotConfigured("Dapier machine access is not configured")
+        request = urllib.request.Request(
+            self.base_url + f"/api/agent/connections/{ZOOM_CONNECTION_ID}/zoom-meetings/{operation}",
+            data=json.dumps({**fields, "agent": self.agent}).encode(), method="POST",
+            headers={"content-type": "application/json",
+                     "authorization": f"Bearer {self.identity.bearer()}"})
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as handle:
+                response = json.loads(handle.read().decode())
+                if not isinstance(response, dict):
+                    raise ValueError("unexpected response")
+                return response
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                raise GrantDenied(f"Dapier refused the Zoom operation ({exc.code})") from exc
+            if exc.code == 409:
+                raise InsufficientScope("Zoom must be authorized for meeting management") from exc
+            raise DapierUnavailable(f"Dapier Zoom operation failed ({exc.code})") from exc
+        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+            raise DapierUnavailable("Dapier Zoom operation did not return a result") from exc
 
 
 class StaticTokenIdentity:
