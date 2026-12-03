@@ -45,6 +45,8 @@
     dayToSlots: {},
     selectedDay: "",
     selectedStart: "",
+    availabilityLoading: false,
+    confirming: false,
     idempotencyKey: crypto.randomUUID(),
   };
 
@@ -99,53 +101,11 @@
     return { from: pad(from), to: pad(to) };
   }
 
-  function renderSkeleton() {
-    // The times section used to sit out the skeleton entirely and materialize
-    // at once when the fetch landed, shoving everything below it down by the
-    // height of the list. The head stays up and shimmer chips hold the space.
+  function renderLoadingAvailability() {
+    renderDays([], true);
     timesHead.hidden = false;
-    const hint = $("times-day");
-    if (hint) hint.textContent = "";
-    const grid = $("day-grid");
-    grid.innerHTML = "";
-    // The skeleton must occupy exactly the rows the real grid will — the
-    // static weekday header, the month's leading pads, one chip per day. A
-    // partial skeleton is worse than none: load completion would still shove
-    // the times section down by whatever height it failed to reserve.
-    for (const label of ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]) {
-      const head = document.createElement("span");
-      head.className = "dow";
-      head.textContent = label;
-      head.setAttribute("aria-hidden", "true");
-      grid.appendChild(head);
-    }
-    const first = new Date(viewerMonthRange().from + "T12:00:00Z");
-    const offset = (first.getUTCDay() + 6) % 7; // Monday-first columns
-    for (let i = 0; i < offset; i++) {
-      const pad = document.createElement("span");
-      pad.className = "pad";
-      pad.setAttribute("aria-hidden", "true");
-      grid.appendChild(pad);
-    }
-    const daysInMonth = new Date(
-      Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-    for (let i = 0; i < daysInMonth; i++) {
-      const block = document.createElement("span");
-      block.className = "skeleton-row dk-skeleton";
-      block.setAttribute("aria-hidden", "true");
-      grid.appendChild(block);
-    }
-    const list = $("time-list");
-    list.innerHTML = "";
-    for (let i = 0; i < 12; i++) {
-      const block = document.createElement("li");
-      block.className = "skeleton-row dk-skeleton";
-      block.setAttribute("aria-hidden", "true");
-      list.appendChild(block);
-    }
-    // Same reasoning as renderEmptyMonth: only renderDays names the month,
-    // and the arrows should not loom over a blank label while loading.
-    renderMonthLabel();
+    $("times-day").textContent = "";
+    $("time-list").replaceChildren();
   }
 
   function renderMonthLabel() {
@@ -159,10 +119,6 @@
     renderMonthLabel();
     const grid = $("day-grid");
     grid.innerHTML = "";
-    // renderSkeleton parks shimmer chips in the times list; an empty or
-    // failed month must clear them, or the shimmer outlives the load.
-    const list = $("time-list");
-    list.innerHTML = "";
     // The status box above already says there is nothing bookable; this line
     // only tells the visitor what to do next, so it stays plain and quiet.
     const cell = document.createElement("div");
@@ -210,7 +166,13 @@
     if (target) target.focus({ preventScroll: true });
   }
 
-  function setNavLoading(busy) {
+  function setAvailabilityLoading(busy) {
+    state.availabilityLoading = busy;
+    for (const id of ["day-grid", "time-list"]) {
+      if (busy) $(id).setAttribute("aria-busy", "true");
+      else $(id).removeAttribute("aria-busy");
+    }
+    syncConfirmButton();
     $("next-month").disabled = busy;
     $("next-day").disabled = busy;
     if (busy) $("prev-month").disabled = true;
@@ -226,14 +188,13 @@
       // card must stop advertising the slot that just failed.
       updateSummary();
     }
-    renderSkeleton();
+    setAvailabilityLoading(true);
+    renderLoadingAvailability();
     // The taken-slot verdict lives in the times head; a fresh load must not
     // resurface it when the head un-hides with new times.
     const staleVerdict = document.getElementById("times-verdict");
     if (staleVerdict) staleVerdict.remove();
-    setStatus("", "Loading available times…");
-    setNavLoading(true);
-    $("day-grid").setAttribute("aria-busy", "true");
+    setStatus("", "Checking availability…");
     const { from, to } = viewerMonthRange();
     const params = new URLSearchParams({
       type: cfg.slug, duration: String(state.duration), from, to, tz: state.timezone,
@@ -247,15 +208,17 @@
       if (!res.ok) throw new Error((data.error && data.error.message) || `the server answered with an error (${res.status})`);
     } catch (err) {
       if (seq !== loadSeq) return; // a newer load owns the grid now
-      setNavLoading(false);
-      $("day-grid").removeAttribute("aria-busy");
+      state.days = [];
+      state.dayToSlots = {};
+      state.selectedStart = "";
+      updateSummary();
+      setAvailabilityLoading(false);
       setStatus("error", `Could not load times: ${why(err)}.`);
       renderEmptyMonth("", true); // the banner above already carries the explanation
       return;
     }
     if (seq !== loadSeq) return; // a newer load owns the grid now
-    setNavLoading(false);
-    $("day-grid").removeAttribute("aria-busy");
+    setAvailabilityLoading(false);
     const byDay = {};
     for (const slot of data.slots || []) {
       const day = new Date(slot.start).toLocaleDateString("en-CA", { timeZone: state.timezone });
@@ -299,7 +262,7 @@
     syncMonthNav();
   }
 
-  function renderDays(days) {
+  function renderDays(days, checking = false) {
     const grid = $("day-grid");
     grid.innerHTML = "";
     for (const label of ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]) {
@@ -371,7 +334,7 @@
         // should not advertise twenty-odd tab stops the roving grid below
         // will never manage.
         btn.tabIndex = -1;
-        btn.setAttribute("aria-label", `No availability: ${label}`);
+        btn.setAttribute("aria-label", checking ? label : `No availability: ${label}`);
       }
       grid.appendChild(btn);
       cursor.setUTCDate(cursor.getUTCDate() + 1);
@@ -653,15 +616,19 @@
       "; Path=/; Max-Age=31536000; SameSite=Lax";
   }
 
+  function syncConfirmButton() {
+    $("confirm-btn").disabled = state.availabilityLoading || state.confirming;
+  }
+
   function restoreConfirmButton() {
-    const btn = $("confirm-btn");
-    btn.disabled = false;
-    btn.textContent = "Confirm booking";
+    state.confirming = false;
+    syncConfirmButton();
+    $("confirm-btn").textContent = "Confirm booking";
   }
 
   async function submitBooking(ev) {
     ev.preventDefault();
-    if (!validateDetails()) return;
+    if (state.availabilityLoading || state.confirming || !validateDetails()) return;
     if (!state.selectedStart) {
       // A 409 or a day switch can leave the revealed form without a pick;
       // POSTing anyway only earns a vague server 400 about the start. The
@@ -718,9 +685,9 @@
         payload.answers[el.dataset.question] = el.value;
       }
     });
-    const btn = $("confirm-btn");
-    btn.disabled = true;
-    btn.textContent = "Confirming…";
+    state.confirming = true;
+    syncConfirmButton();
+    $("confirm-btn").textContent = "Confirming…";
     setStatus("", "Confirming your booking…");
     try {
       const res = await fetch(`${api}/bookings`, {
@@ -985,6 +952,7 @@
     state.hour12 = !state.hour12;
     localStorage.setItem("sched_clock", state.hour12 ? "12" : "24");
     $("clock-toggle").textContent = state.hour12 ? "Use 24-hour clock" : "Use 12-hour clock";
+    if (state.availabilityLoading) return;
     renderTimes(state.selectedDay ? state.dayToSlots[state.selectedDay] || [] : []);
     updateSummary();
   });

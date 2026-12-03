@@ -121,6 +121,7 @@ body.admin .site-head { display: none; }
 .info-panel:has(> .info-desc:empty):not(:has(fieldset)) { display: none; }
 .info-panel fieldset { margin-top: var(--dk-gap-control); }
 .info-panel legend { margin-bottom: var(--dk-space-2); font-weight: var(--dk-weight-bold); }
+.segmented { --dk-tabs-text: var(--dk-text-primary); }
 .segmented .dk-tab { position: relative; }
 .segmented label:has(input:checked) {
   border-color: var(--dk-border-default);
@@ -232,6 +233,7 @@ body.admin .site-head { display: none; }
 }
 
 .day-grid button:disabled { color: var(--dk-text-muted); cursor: default; }
+.day-grid[aria-busy="true"] button:disabled { color: var(--dk-text-primary); }
 .day-grid button[aria-pressed]:hover { background: var(--dk-bg-hover); }
 .day-grid button[aria-pressed] { font-weight: var(--dk-weight-bold); }
 .day-grid button[aria-pressed]::after {
@@ -273,10 +275,11 @@ body.admin .site-head { display: none; }
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--dk-space-2);
-  margin-block: var(--dk-gap-block) var(--dk-space-2);
+  margin-block: 0 var(--dk-space-2);
 }
 
 .times-head h2, .times-head .hint { margin: 0; }
+.times-panel:has(> #times-head[hidden]) { display: none; }
 .times {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -286,7 +289,7 @@ body.admin .site-head { display: none; }
   padding: 0;
 }
 
-.times button { width: 100%; font-family: var(--dk-font-mono); }
+.times button { width: 100%; padding-inline: var(--dk-space-2); font-family: var(--dk-font-mono); }
 .times button.focus-hint:focus { outline: 2px solid var(--dk-border-strong); outline-offset: 2px; }
 .times-verdict {
   grid-column: 1 / -1;
@@ -316,7 +319,6 @@ body.admin .site-head { display: none; }
 .status:not(.error):not(.ok) .s-info, .status.error .s-error, .status.ok .s-ok { display: block; }
 .status-text { overflow-wrap: anywhere; }
 .skeleton-row { min-height: var(--dk-size-control-md); }
-.day-grid .skeleton-row { min-height: var(--dk-size-touch); }
 .times-verdict:focus, .status:focus { outline: 2px solid var(--dk-border-strong); outline-offset: 2px; }
 .details-head { margin: 0 0 var(--dk-space-2); }
 .details-head[id] { scroll-margin-block-start: calc(var(--dk-size-touch) + var(--dk-gap-section)); }
@@ -433,7 +435,12 @@ table.admin .row-error { display: block; margin-top: var(--dk-space-1); }
   .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .booking-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
   .booking-grid .info-panel { grid-column: 1 / -1; }
-  .details-panel { position: sticky; top: calc(var(--dk-size-touch) + var(--dk-space-8)); }
+  /* Stack the desktop column together while date → time → form stays in keyboard order. */
+  .booking-side {
+    flex-direction: column-reverse;
+    position: sticky;
+    top: calc(var(--dk-size-touch) + var(--dk-space-8));
+  }
   .times { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .manage-summary .row-line { grid-template-columns: minmax(0, 1fr) minmax(0, 4fr); }
 }

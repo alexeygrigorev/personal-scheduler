@@ -350,7 +350,7 @@ def booking_page(item, host_name, viewer_tz="UTC"):
 <p class="info-desc">{_esc(item.get('description', ''))}</p>
 {duration_block}
 </section>
-<section class="calendar-panel" aria-label="Choose a date and time">
+<section class="calendar-panel" aria-label="Choose a date">
 <div class="toolbar dk-cluster">
 <label class="grow dk-label">Timezone <select class="dk-select" id="tz-select">
 {''.join(zone_options)}
@@ -365,7 +365,10 @@ def booking_page(item, host_name, viewer_tz="UTC"):
 <button type="button" class="btn secondary sm dk-button dk-button--secondary dk-button--sm" id="next-day">Next available day</button>
 </div>
 <div class="day-grid" id="day-grid" role="group" aria-label="Days with availability"></div>
-<div class="times-head" id="times-head"><h2>Available times</h2>
+</section>
+<div class="booking-side dk-stack dk-stack--section">
+<section class="times-panel" aria-labelledby="times-title">
+<div class="times-head" id="times-head"><h2 id="times-title">Available times</h2>
 <span class="hint" id="times-day"></span></div>
 <ul class="times" id="time-list" aria-label="Available start times"></ul>
 </section>
@@ -393,6 +396,7 @@ def booking_page(item, host_name, viewer_tz="UTC"):
 </div>
 </div>
 </section>
+</div>
 </div>
 </div>"""
     return http.html_response(200, shell(f"{item['title']} · {host_name}", body,

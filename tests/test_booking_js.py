@@ -143,12 +143,27 @@ def test_the_kept_selection_load_skips_the_upfront_clear():
     # instant while the fresh grid is in flight — the up-front clear (and
     # its summary flash) belongs to the modes that have no pick to keep.
     js = (render.WEB_DIR / "booking.js").read_text()
-    head = js.split("async function loadAvailability(", 1)[1].split("renderSkeleton", 1)[0]
+    head = js.split("async function loadAvailability(", 1)[1].split("renderLoadingAvailability", 1)[0]
     assert "keepSelection = false" in head
     assert "if (!keepSelection) {" in head
     guard = head.split("if (!keepSelection) {", 1)[1]
     assert 'state.selectedStart = ""' in guard
     assert "updateSummary()" in guard
+
+
+def test_pending_availability_never_offers_stale_times_or_confirms_them():
+    js = (render.WEB_DIR / "booking.js").read_text()
+    pending = js.split("function renderLoadingAvailability()", 1)[1].split(
+        "function renderMonthLabel", 1)[0]
+    assert "renderDays([], true);" in pending
+    assert '$("time-list").replaceChildren();' in pending
+    assert "dk-skeleton" not in pending
+
+    submit = js.split("async function submitBooking", 1)[1].split("const payload", 1)[0]
+    assert "state.availabilityLoading || state.confirming" in submit
+
+    clock = js.split('$("clock-toggle").addEventListener', 1)[1].split("});", 1)[0]
+    assert clock.index("if (state.availabilityLoading) return;") < clock.index("renderTimes")
 
 
 def test_the_summary_flags_a_range_that_crosses_midnight():
