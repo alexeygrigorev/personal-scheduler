@@ -2,6 +2,7 @@
 API; these shells carry public configuration only — never busy intervals,
 provider ids, tokens, or credentials."""
 
+import base64
 import html as html_lib
 import json
 from datetime import datetime, timezone
@@ -12,24 +13,35 @@ from . import config, http
 from .timezones import COMMON_ZONES, is_valid_zone
 
 WEB_DIR = Path(__file__).parent.parent / "web"
-ASSETS = {"app.css": "text/css; charset=utf-8",
-          "booking.js": "text/javascript; charset=utf-8",
-          "manage.js": "text/javascript; charset=utf-8",
-          "admin.js": "text/javascript; charset=utf-8",
-          "fonts/IBMPlexSans-VF.woff2": "font/woff2",
-          "fonts/IBMPlexMono-Regular.woff2": "font/woff2",
-          "fonts/IBMPlexMono-Medium.woff2": "font/woff2"}
+ASSETS = {
+    "app.css": "text/css; charset=utf-8",
+    "dakit/dakit.css": "text/css; charset=utf-8",
+    **{name: "text/javascript; charset=utf-8" for name in (
+        "booking.js", "manage.js", "admin.js", "theme.js",
+        "dakit/tabs.js", "dakit/collection.js",
+    )},
+    **{f"dakit/fonts/{name}.woff2": "font/woff2" for name in (
+        "inter-var", "ibm-plex-mono-400", "ibm-plex-mono-500",
+    )},
+}
 
 
 def asset_response(name):
     if name not in ASSETS:
         return http.response(404, "Not found")
+    path = WEB_DIR / name
+    binary = ASSETS[name] == "font/woff2"
     try:
-        body = (WEB_DIR / name).read_text()
+        body = base64.b64encode(path.read_bytes()).decode("ascii") if binary else path.read_text(
+            encoding="utf-8",
+        )
     except OSError:
         return http.response(404, "Not found")
-    return http.response(200, body, content_type=ASSETS[name],
-                         headers={"cache-control": "public, max-age=3600"})
+    response = http.response(200, body, content_type=ASSETS[name],
+                             headers={"cache-control": "public, max-age=3600"})
+    if binary:
+        response["isBase64Encoded"] = True
+    return response
 
 
 def _esc(value):
@@ -86,25 +98,29 @@ def shell(title, body, *, scripts=(), brand_name=None, head_side="", main_class=
         # — usually from their own browser with no console bookmark. A quiet
         # door in the header (as in dataqna) beats remembering /admin; the
         # destination enforces the allowlist itself.
-        side = ('<div class="site-head-side"><a class="btn ghost sm" '
+        side = ('<div class="site-head-side"><a class="btn ghost sm dk-button dk-button--secondary dk-button--sm" '
                 'href="/auth/login?next=%2Fadmin">Admin log in</a></div>')
     else:
         side = ""
     tags = "\n".join(f'<script src="/assets/{name}" defer></script>' for name in scripts)
     favicon = ("<link rel=\"icon\" href=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' "
-               "viewBox='0 0 24 24' fill='none' stroke='%230b6745' stroke-width='2' stroke-linecap='round' "
+               "viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' "
                "stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='17' rx='2'/%3E"
                "%3Cline x1='16' y1='2' x2='16' y2='6'/%3E%3Cline x1='8' y1='2' x2='8' y2='6'/%3E"
                "%3Cline x1='3' y1='10' x2='21' y2='10'/%3E%3C/svg%3E\">")
-    foot_note = f'<span id="tz-note">{_esc(tz_note)}</span>' if tz_note else ""
+    foot_note = (
+        f'<footer class="site-foot"><div class="wrap"><span id="tz-note">'
+        f'{_esc(tz_note)}</span></div></footer>' if tz_note else ""
+    )
     main_cls = f"wrap {main_class}" if main_class else "wrap"
     body_cls = f' class="{_esc(body_class)}"' if body_class else ""
     return (f"<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
             f"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
             f"<meta name=\"color-scheme\" content=\"light dark\">\n"
-            f"<meta name=\"theme-color\" media=\"(prefers-color-scheme: light)\" content=\"#eeede6\">\n"
-            f"<meta name=\"theme-color\" media=\"(prefers-color-scheme: dark)\" content=\"#101611\">\n{favicon}\n"
+            f"{favicon}\n"
             f"<title>{_esc(title)}</title>\n"
+            f"<script src=\"/assets/theme.js\"></script>\n"
+            f"<link rel=\"stylesheet\" href=\"/assets/dakit/dakit.css\">\n"
             f"<link rel=\"stylesheet\" href=\"/assets/app.css\">\n{tags}{head_extra}\n</head>\n"
             f"<body{body_cls}>\n<a class=\"skip\" href=\"#main\">Skip to content</a>\n"
             f"<header class=\"site-head\"><div class=\"wrap\">"
@@ -112,8 +128,7 @@ def shell(title, body, *, scripts=(), brand_name=None, head_side="", main_class=
             f"<span class=\"brand-name\">{_esc(brand_name or 'Scheduler')}</span></a>{side}"
             f"</div></header>\n"
             f"<main class=\"{main_cls}\" id=\"main\">\n{body}\n</main>\n"
-            f"<footer class=\"site-foot\"><div class=\"wrap\">"
-            f"<span>Powered by personal-scheduler</span>{foot_note}</div></footer>\n"
+            f"{foot_note}"
             f"</body>\n</html>")
 
 
@@ -121,10 +136,9 @@ def notice(title, message, *, status=400, link=None, brand_name=None):
     link_html = ""
     if link:
         label, href = link
-        link_html = (f"<div class=\"form-actions\"><a class=\"btn secondary\" "
+        link_html = (f"<div class=\"form-actions dk-cluster\"><a class=\"btn secondary dk-button dk-button--secondary\" "
                      f"href=\"{_esc(href)}\">{_esc(label)}</a></div>")
-    body = (f"<div class=\"centerpiece panel\">"
-            f"<span class=\"status-orb failed\">{icon('x', 'ic')}</span>"
+    body = (f"<div class=\"centerpiece panel dk-card\">"
             f"<h1>{_esc(title)}</h1><p>{_esc(message)}</p>{link_html}</div>")
     # The brand carries over when the caller knows it: a visitor whose manage
     # link expired must still see the host they booked with, not a foreign
@@ -159,25 +173,23 @@ def duration_label(minutes):
     return f"{int(hours)}\u00a0hour" if hours == 1 else f"{hours:g}\u00a0hours"
 
 
-_LANDING_ICONS = ("video", "chat", "spark", "clock")
 
 
 def landing_page(host_name, intro, types):
     if types:
         cards = []
-        for i, item in enumerate(types):
+        for item in types:
             if item["duration_mode"] == "fixed":
                 duration = duration_label(item["fixed_duration_min"])
             else:
                 offered = sorted(item.get("allowed_durations", []))
                 duration = f"{duration_label(offered[0])} – {duration_label(offered[-1])}" if offered else ""
             cards.append(
-                f"<article class=\"card\">"
-                f"<span class=\"card-icon\">{icon(_LANDING_ICONS[i % len(_LANDING_ICONS)], 'ic')}</span>"
+                f"<article class=\"card dk-card\">"
                 f"<h2>{_esc(item['title'])}</h2>"
                 f"<p class=\"desc\">{_esc(item.get('description', ''))}</p>"
-                f"<span class=\"meta-chip\">{icon('clock', 'ic')}{_esc(duration)}</span>"
-                f"<a class=\"btn\" href=\"/{_esc(item['slug'])}\" "
+                f"<span class=\"meta-chip dk-chip\">{icon('clock', 'ic')}{_esc(duration)}</span>"
+                f"<a class=\"btn dk-button dk-button--primary\" href=\"/{_esc(item['slug'])}\" "
                 f"aria-label=\"Book {_esc(item['title'])}\">Book</a></article>")
         body = (f"<div class=\"hero\">"
                 f"<span class=\"avatar\" aria-hidden=\"true\">{_esc(_initials(host_name))}</span>"
@@ -188,20 +200,18 @@ def landing_page(host_name, intro, types):
         body = (f"<div class=\"hero\">"
                 f"<span class=\"avatar\" aria-hidden=\"true\">{_esc(_initials(host_name))}</span>"
                 f"<div><h1>{_esc(host_name)}</h1></div></div>"
-                f"<div class=\"empty-state\"><h2>Nothing bookable right now</h2>"
-                f"<p>There are no meeting types listed at the moment. "
-                f"If you have a direct link, it still works.</p></div>")
+                f"<div class=\"dk-empty dk-card\"><h2 class=\"dk-empty__title\">"
+                f"No public meeting types</h2></div>")
     # The hero owns the host identity here: repeating the same avatar and name
     # in the sticky header one scroll-height above it reads as a rendering bug,
     # so the landing header falls back to the product brand instead.
     return http.html_response(200, shell(host_name, body, main_class="landing"))
 
 
-def _status_box(status_id, initial_text, extra_cls=""):
-    cls = f"status {extra_cls}" if extra_cls else "status"
+def _status_box(status_id, initial_text):
     # tabindex=-1 keeps it out of the tab order but lets a failure hand the
     # keyboard straight to the verdict instead of dropping it on <body>.
-    return (f"<div class=\"{cls}\" id=\"{status_id}\" role=\"status\" tabindex=\"-1\">"
+    return (f"<div class=\"status dk-callout dk-callout--info\" id=\"{status_id}\" role=\"status\" tabindex=\"-1\">"
             f"{icon('info', 'ic s-info')}{icon('alert', 'ic s-error')}{icon('check', 'ic s-ok')}"
             f"<span class=\"status-text\">{_esc(initial_text)}</span></div>")
 
@@ -225,11 +235,11 @@ def booking_page(item, host_name, viewer_tz="UTC"):
     for minutes in durations:
         checked = " checked" if minutes == default else ""
         options.append(
-            f"<label><input type=\"radio\" name=\"duration\" value=\"{minutes}\"{checked}> "
+            f"<label class=\"dk-tab\"><input type=\"radio\" name=\"duration\" value=\"{minutes}\"{checked}> "
             f"{_esc(duration_label(minutes))}</label>")
     if selectable:
         duration_block = (f"<fieldset><legend>Duration</legend>"
-                          f"<div class=\"segmented\">{''.join(options)}</div></fieldset>")
+                          f"<div class=\"segmented dk-tabs\">{''.join(options)}</div></fieldset>")
     else:
         duration_block = ""
     questions = []
@@ -252,43 +262,43 @@ def booking_page(item, host_name, viewer_tz="UTC"):
             choices = []
             for choice in question.get("choices", []):
                 choices.append(
-                    f"<label class=\"choice\"><input type=\"radio\" name=\"q-{qid}\" "
+                    f"<label class=\"choice dk-check\"><input type=\"radio\" name=\"q-{qid}\" "
                     f"value=\"{_esc(choice)}\" data-question=\"{qid}\""
                     f"{required}> {_esc(choice)}</label>")
             if question.get("allow_other"):
                 # "Other" hands the free-text field the mic: picking the radio
                 # focuses the input, and the answer is the typed text itself.
                 choices.append(
-                    f"<label class=\"choice\"><input type=\"radio\" name=\"q-{qid}\" "
+                    f"<label class=\"choice dk-check\"><input type=\"radio\" name=\"q-{qid}\" "
                     f"value=\"\" data-question=\"{qid}\" data-other-radio"
                     f"{required}> Other</label>"
-                    f"<input class=\"other-input\" data-question=\"{qid}\" data-other-input "
-                    f"maxlength=\"{limit}\" aria-label=\"Other — please specify\" "
+                    f"<input class=\"other-input dk-input\" data-question=\"{qid}\" data-other-input "
+                    f"maxlength=\"{limit}\" aria-label=\"Specify other\" "
                     f"aria-describedby=\"err-q-{qid}\">")
             questions.append(
                 f"<div class=\"field choice-field\" data-choice-group=\"{qid}\" "
                 f"role=\"radiogroup\" aria-labelledby=\"ql-q-{qid}\" "
                 f"aria-describedby=\"err-q-{qid}\">"
-                f"<span class=\"q-label\" id=\"ql-q-{qid}\">{label}{req_mark}</span>"
+                f"<span class=\"q-label dk-label\" id=\"ql-q-{qid}\">{label}{req_mark}</span>"
                 f"{''.join(choices)}"
-                f"<span class=\"error\" id=\"err-q-{qid}\" role=\"alert\"></span></div>")
+                f"<span class=\"error dk-field-error\" id=\"err-q-{qid}\" role=\"alert\"></span></div>")
             continue
         # An explicit textarea type gets the reviewable multiline control and
         # a live counter; a declared short answer stays one line whatever its
         # cap, so an optional 200-character company field reads as one.
         if qtype == "textarea":
-            control = (f"<textarea id=\"q-{qid}\" data-question=\"{qid}\" rows=\"3\" "
+            control = (f"<textarea class=\"dk-textarea\" id=\"q-{qid}\" data-question=\"{qid}\" rows=\"3\" "
                        f"maxlength=\"{limit}\"{required} "
                        f"aria-describedby=\"err-q-{qid}\"></textarea>")
             counter = "<span class=\"char-count\" aria-live=\"polite\"></span>"
         else:
-            control = (f"<input id=\"q-{qid}\" data-question=\"{qid}\" maxlength=\"{limit}\""
+            control = (f"<input class=\"dk-input\" id=\"q-{qid}\" data-question=\"{qid}\" maxlength=\"{limit}\""
                        f"{required} aria-describedby=\"err-q-{qid}\">")
             counter = ""
         questions.append(
-            f"<div class=\"field\"><label for=\"q-{qid}\">{label}{req_mark}</label>"
+            f"<div class=\"field\"><label class=\"dk-label\" for=\"q-{qid}\">{label}{req_mark}</label>"
             f"{control}{counter}"
-            f"<span class=\"error\" id=\"err-q-{qid}\" role=\"alert\"></span></div>")
+            f"<span class=\"error dk-field-error\" id=\"err-q-{qid}\" role=\"alert\"></span></div>")
     valid_viewer_tz = viewer_tz if is_valid_zone(viewer_tz) else "UTC"
     cfg = {"slug": item["slug"], "apiBase": "/api/v1", "defaultDuration": default,
            "defaultTimezone": valid_viewer_tz}
@@ -316,11 +326,6 @@ def booking_page(item, host_name, viewer_tz="UTC"):
         selected = " selected" if zone == cfg["defaultTimezone"] else ""
         zone_options.append(
             f"<option value=\"{_esc(zone)}\"{selected}>{_esc(zone_label(zone))}</option>")
-    if selectable:
-        duration_meta = ""
-    else:
-        duration_meta = (f"<div class=\"row\">{icon('clock', 'ic')}"
-                         f"<span>Duration: {_esc(duration_text)}</span></div>")
     # A type that gates on an agenda (validate_invitee rejects an empty one
     # server-side) must say so before the submit, not after its 422: the
     # field wears the questions' "not optional" grammar — star on the label,
@@ -330,36 +335,26 @@ def booking_page(item, host_name, viewer_tz="UTC"):
                    if agenda_required else "")
     agenda_req = " required" if agenda_required else ""
     body = f"""<div id="booking-root" data-config='{json.dumps(cfg)}'>
-<div class="page-intro"><h1>{_esc(item['title'])}</h1>
-<p class="sub">Hosted by {_esc(host_name)} · {_esc(duration_text)}</p></div>
+<div class="page-intro dk-page-header"><div class="dk-page-header__main"><h1 class="dk-page-header__title">{_esc(item['title'])}</h1>
+<p class="dk-page-header__subtitle">{_esc(host_name)} · <span class="time-data">{_esc(duration_text)}</span></p></div></div>
 <div class="booking-grid">
 <section class="info-panel" aria-label="Meeting information">
-<div class="host-row">
-<span class="avatar" aria-hidden="true">{_esc(_initials(host_name))}</span>
-<span><span class="host-name">{_esc(host_name)}</span><br>
-<span class="host-tag">Host</span></span>
-</div>
 <p class="info-desc">{_esc(item.get('description', ''))}</p>
-<div class="info-meta">
-<div class="row">{icon('video', 'ic')}<span>Online meeting</span></div>
-{duration_meta}
-<div class="row">{icon('calendar', 'ic')}<span>Confirmed instantly on the host's calendar</span></div>
-</div>
 {duration_block}
 </section>
 <section class="calendar-panel" aria-label="Choose a date and time">
-<div class="toolbar">
-<label class="grow">Timezone <select id="tz-select">
+<div class="toolbar dk-cluster">
+<label class="grow dk-label">Timezone <select class="dk-select" id="tz-select">
 {''.join(zone_options)}
 </select></label>
-<button type="button" class="btn ghost sm" id="clock-toggle">Use 12-hour clock</button>
+<button type="button" class="btn ghost sm dk-button dk-button--secondary dk-button--sm" id="clock-toggle">Use 12-hour clock</button>
 </div>
-{_status_box('booking-status', 'Choose a duration, date, and time to begin.')}
+{_status_box('booking-status', '')}
 <div class="month-nav">
-<button type="button" class="icon-btn" id="prev-month" aria-label="Previous month">{icon('left', 'ic')}</button>
+<button type="button" class="icon-btn dk-icon-button" id="prev-month" aria-label="Previous month">{icon('left', 'ic')}</button>
 <span class="month-label" id="month-label"></span>
-<button type="button" class="icon-btn" id="next-month" aria-label="Next month">{icon('right', 'ic')}</button>
-<button type="button" class="btn secondary sm" id="next-day">Next available day</button>
+<button type="button" class="icon-btn dk-icon-button" id="next-month" aria-label="Next month">{icon('right', 'ic')}</button>
+<button type="button" class="btn secondary sm dk-button dk-button--secondary dk-button--sm" id="next-day">Next available day</button>
 </div>
 <div class="day-grid" id="day-grid" role="group" aria-label="Days with availability"></div>
 <div class="times-head" id="times-head"><h2>Available times</h2>
@@ -367,30 +362,24 @@ def booking_page(item, host_name, viewer_tz="UTC"):
 <ul class="times" id="time-list" aria-label="Available start times"></ul>
 </section>
 <section class="details-panel" aria-label="Your details">
-<div class="panel details-panel-inner">
+<div class="panel details-panel-inner dk-card">
 <div class="times-head details-head" id="details-head"><h2>Your details</h2></div>
-<div class="placeholder" id="details-placeholder">
-{icon('calendar', 'ic')}
-<p>No time selected yet.<br>Pick a day and a time to continue.</p>
-<div class="info-meta">
-<div class="row">{icon('clock', 'ic')}<span>{_esc(duration_text)}</span></div>
-<div class="row">{icon('video', 'ic')}<span>Online meeting</span></div>
-</div>
+<div class="placeholder dk-empty dk-empty--compact" id="details-placeholder">
+<p class="dk-empty__desc">Choose a time to continue.</p>
 </div>
 <div id="details-form-wrap" hidden>
-<div class="summary-card">{icon('clock', 'ic')}<span id="selection-summary" aria-live="polite">No time selected yet.</span></div>
+<div class="summary-card dk-card dk-card--muted"><span id="selection-summary" aria-live="polite">No time selected yet.</span></div>
 <form id="details-form" novalidate>
-<div class="field"><label for="f-name">Name<span class="req" aria-hidden="true">&nbsp;*</span></label>
-<input id="f-name" autocomplete="name" maxlength="200" required aria-describedby="err-name"><span class="error" id="err-name" role="alert"></span></div>
-<div class="field"><label for="f-email">Email<span class="req" aria-hidden="true">&nbsp;*</span></label>
-<input id="f-email" type="email" autocomplete="email" maxlength="320" required aria-describedby="err-email"><span class="error" id="err-email" role="alert"></span></div>
-<div class="field"><label for="f-notes">Purpose / agenda{agenda_mark}</label>
-<textarea id="f-notes" rows="3" maxlength="2000"{agenda_req} aria-describedby="err-notes"></textarea><span class="char-count" aria-live="polite"></span><span class="error" id="err-notes" role="alert"></span></div>
+<div class="field"><label class="dk-label" for="f-name">Name<span class="req" aria-hidden="true">&nbsp;*</span></label>
+<input class="dk-input" id="f-name" autocomplete="name" maxlength="200" required aria-describedby="err-name"><span class="error dk-field-error" id="err-name" role="alert"></span></div>
+<div class="field"><label class="dk-label" for="f-email">Email<span class="req" aria-hidden="true">&nbsp;*</span></label>
+<input class="dk-input" id="f-email" type="email" autocomplete="email" maxlength="320" required aria-describedby="err-email"><span class="error dk-field-error" id="err-email" role="alert"></span></div>
+<div class="field"><label class="dk-label" for="f-notes">Purpose / agenda{agenda_mark}</label>
+<textarea class="dk-textarea" id="f-notes" rows="3" maxlength="2000"{agenda_req} aria-describedby="err-notes"></textarea><span class="char-count" aria-live="polite"></span><span class="error dk-field-error" id="err-notes" role="alert"></span></div>
 {''.join(questions)}
-<p class="form-note">Availability is confirmed on submission — a selected slot is not held while you type.</p>
-<div class="form-actions">
-<button type="submit" class="btn" id="confirm-btn">Confirm booking</button>
-<button type="button" class="btn secondary" id="back-to-times">Back</button>
+<div class="form-actions dk-cluster">
+<button type="submit" class="btn dk-button dk-button--primary" id="confirm-btn">Confirm booking</button>
+<button type="button" class="btn secondary dk-button dk-button--secondary" id="back-to-times">Back</button>
 </div>
 </form>
 </div>
@@ -448,11 +437,11 @@ def manage_page(*, booking, token, ics_url, durations, event_title="", host_name
     # The badge alone names the in-flight state — the headline keeps the
     # booking's identity, and the badge's words are not repeated beside it.
     if pending == "cancel":
-        status_badge = '<span class="badge warn">Cancellation pending</span>'
+        status_badge = '<span class="badge warn dk-badge dk-badge--warning">Cancellation pending</span>'
     elif status == "confirmed":
-        status_badge = '<span class="badge ok">Confirmed</span>'
+        status_badge = '<span class="badge ok dk-badge dk-badge--success">Confirmed</span>'
     elif status == "canceled":
-        status_badge = '<span class="badge danger">Canceled</span>'
+        status_badge = '<span class="badge danger dk-badge dk-badge--danger">Canceled</span>'
     else:
         status_badge = ""
     what_bits = []
@@ -468,7 +457,7 @@ def manage_page(*, booking, token, ics_url, durations, event_title="", host_name
     # the form says so on its own submit button instead of letting the
     # visitor compose a change that cannot save.
     resched_locked = pending == "cancel"
-    lock_hint = ('<span class="hint">Rescheduling opens once the cancellation lands.</span>'
+    lock_hint = ('<span class="hint">Cancellation in progress.</span>'
                  if resched_locked else "")
     lock_disabled = " disabled" if resched_locked else ""
     reschedule = ""
@@ -486,44 +475,34 @@ def manage_page(*, booking, token, ics_url, durations, event_title="", host_name
         except (TypeError, ValueError, KeyError):
             start_value = ""
         tz_label = display_tz if tz_ok else "UTC"
-        reschedule = f"""<div class="panel action-card">
+        reschedule = f"""<div class="panel action-card dk-card">
 <h2>{icon('calendar', 'ic')}Reschedule</h2>
 <!-- novalidate: min/required are enforced in manage.js so the failure speaks
      through the styled status line, not a native bubble. -->
 <form id="reschedule-form" novalidate>
-<div class="field"><label for="resched-start">New start</label>
-<input id="resched-start" type="datetime-local" value="{_esc(start_value)}" required>
-<span class="hint">Pick any exact time; shown in {_esc(tz_label)}.</span>
+<div class="field"><label class="dk-label" for="resched-start">New start</label>
+<input class="dk-input" id="resched-start" type="datetime-local" value="{_esc(start_value)}" required>
+<span class="hint">Time zone: {_esc(tz_label)}.</span>
 <span class="hint" id="resched-preview" aria-live="polite"></span></div>
-<div class="field"><label for="resched-duration">Duration</label>
-<select id="resched-duration">{duration_options}</select></div>
-{lock_hint}<div class="form-actions"><button type="submit" class="btn"{lock_disabled}>Reschedule</button></div>
+<div class="field"><label class="dk-label" for="resched-duration">Duration</label>
+<select class="dk-select" id="resched-duration">{duration_options}</select></div>
+{lock_hint}<div class="form-actions dk-cluster"><button type="submit" class="btn dk-button dk-button--primary"{lock_disabled}>Reschedule</button></div>
 </form>
 </div>"""
     cancel = ""
-    if status == "confirmed":
-        if pending == "cancel":
-            # The badge says a cancellation is in flight; an armed Cancel
-            # button underneath would say the opposite, and a second click
-            # is the exact action this state must not invite. Reconciliation
-            # retries on its own, so the card explains — it does not offer.
-            cancel = f"""<div class="panel action-card danger-card">
-<h2>{icon('x', 'ic')}Cancel</h2>
-<p class="hint">{_esc("No action is needed.")}</p>
-</div>"""
-        else:
-            cancel = f"""<div class="panel action-card danger-card">
+    if status == "confirmed" and pending != "cancel":
+        cancel = f"""<div class="panel action-card danger-card dk-card">
 <h2>{icon('x', 'ic')}Cancel</h2>
 <form id="cancel-form">
-<div class="field"><label for="cancel-reason">Reason (optional)</label>
-<input id="cancel-reason" maxlength="500"></div>
-<div class="form-actions" id="cancel-actions">
-<button type="submit" class="btn danger" id="cancel-btn">Cancel booking</button>
+<div class="field"><label class="dk-label" for="cancel-reason">Reason (optional)</label>
+<input class="dk-input" id="cancel-reason" maxlength="500"></div>
+<div class="form-actions dk-cluster" id="cancel-actions">
+<button type="submit" class="btn danger dk-button dk-button--danger" id="cancel-btn">Cancel booking</button>
 </div>
-<div class="form-actions" id="cancel-confirm" hidden>
-<span class="confirm-text">Really cancel this meeting?</span>
-<button type="button" class="btn danger confirm">Yes, cancel it</button>
-<button type="button" class="btn secondary keep">Keep booking</button>
+<div class="form-actions dk-cluster" id="cancel-confirm" hidden>
+<span class="confirm-text">Cancel this meeting?</span>
+<button type="button" class="btn danger confirm dk-button dk-button--danger">Cancel meeting</button>
+<button type="button" class="btn secondary keep dk-button dk-button--secondary">Keep booking</button>
 </div>
 </form>
 </div>"""
@@ -537,38 +516,26 @@ def manage_page(*, booking, token, ics_url, durations, event_title="", host_name
                     if str(joining).startswith("http") else _esc(joining))
     joining_row = (f"<div class=\"row-line\"><span class=\"label\">Joining</span><span>{joining_html}</span></div>"
                    if meeting_is_live else "")
-    ics_button = (f"<p><a class=\"btn secondary sm\" href=\"{_esc(ics_url)}\">"
+    ics_button = (f"<p><a class=\"btn secondary sm dk-button dk-button--secondary dk-button--sm\" href=\"{_esc(ics_url)}\">"
                   f"{icon('download', 'ic')} Add to calendar (.ics)</a></p>"
                   if meeting_is_live else "")
-    # The closing note describes the page honestly per state: actions exist
-    # only under a confirmed booking, so only that state may point at them.
-    # With a cancellation in flight the note owns the one sentence the badge
-    # cannot carry — that the outcome lands here on its own; the reschedule
-    # form's disabled submit names its own lock, so the note need not.
-    if status == "confirmed" and pending == "cancel":
-        status_note = ("A cancellation is being processed — this page will "
-                       "reflect the outcome when it lands.")
-    elif status == "confirmed":
-        status_note = "Opening this page changes nothing. Canceling or rescheduling needs the explicit action below."
-    else:
-        status_note = "This booking is canceled. Its time was released — nothing here needs your attention."
     cfg = {"token": token, "apiBase": "/api/v1",
            "revision": booking.get("revision", 0), "duration": booking.get("duration_min", 30),
            "timezone": display_tz if tz_ok else "UTC",
            "pendingCancel": pending == "cancel"}
     body = f"""<div id="manage-root" data-config='{json.dumps(cfg)}'>
 <div class="narrow">
-<div class="panel manage-panel">
+<div class="panel manage-panel dk-card">
 <div class="manage-head"><h1>{_esc(headline)}</h1>{status_badge}</div>
 {'<p class="manage-sub">' + _esc(" · ".join(what_bits)) + "</p>" if what_bits else ""}
 <div class="manage-summary">
-<div class="row-line"><span class="label">Reference</span><span class="ref-chip">{_esc(booking.get('reference', ''))}</span></div>
+<div class="row-line"><span class="label">Reference</span><span class="ref-chip dk-chip">{_esc(booking.get('reference', ''))}</span></div>
 <div class="row-line"><span class="label">When</span><span>{_human_when(booking)}</span></div>
 {joining_row}
 </div>
 {ics_button}
 {_answers_block(questions or [], booking)}
-{_status_box('manage-status', status_note)}
+{_status_box('manage-status', '')}
 </div>
 {reschedule}
 {cancel}
@@ -614,7 +581,7 @@ def receipt_page(*, operation, booking=None, host_name="", ics_url=""):
                         if str(joining).startswith("http") else _esc(joining))
         body_inner = (f"<p class=\"detail-line\">{_human_when(when)}</p>"
                       f"<p class=\"detail-line join-line\">Joining: {joining_html}</p>"
-                      f"<p>The confirmation email carries your management link.</p>")
+                      f"<p>Use the link in your confirmation email to manage your booking.</p>")
         # The management link itself cannot be rebuilt here (tokens are only
         # ever stored hashed), but the calendar file and the way back can.
         # The receipt is the artifact invitees archive, so printing gets a
@@ -622,17 +589,16 @@ def receipt_page(*, operation, booking=None, host_name="", ics_url=""):
         # record itself.
         action_bits = []
         if ics_url:
-            action_bits.append(f"<a class=\"btn\" href=\"{_esc(ics_url)}\">"
+            action_bits.append(f"<a class=\"btn dk-button dk-button--primary\" href=\"{_esc(ics_url)}\">"
                                f"{icon('download', 'ic')} Add to calendar (.ics)</a>")
-        action_bits.append(f"<button type=\"button\" class=\"btn secondary\" "
+        action_bits.append(f"<button type=\"button\" class=\"btn secondary dk-button dk-button--secondary\" "
                            f"onclick=\"window.print()\">{icon('print', 'ic')} "
                            f"Print / save PDF</button>")
-        action_bits.append("<a class=\"btn secondary\" href=\"/\">Book another time</a>")
-        actions = f"<div class=\"form-actions\">{''.join(action_bits)}</div>"
-        body = (f"<div class=\"centerpiece panel\">"
-                f"<span class=\"status-orb ok\">{icon('check', 'ic')}</span>"
+        action_bits.append("<a class=\"btn secondary dk-button dk-button--secondary\" href=\"/\">Book another time</a>")
+        actions = f"<div class=\"form-actions dk-cluster\">{''.join(action_bits)}</div>"
+        body = (f"<div class=\"centerpiece panel dk-card\">"
                 f"<h1>Booking confirmed</h1>"
-                f"<p>Reference <span class=\"ref-chip\">{_esc(booking.get('reference', ''))}</span></p>"
+                f"<p>Reference <span class=\"ref-chip dk-chip\">{_esc(booking.get('reference', ''))}</span></p>"
                 f"{what_line}"
                 f"{body_inner}"
                 f"{actions}</div>")
@@ -646,13 +612,9 @@ def receipt_page(*, operation, booking=None, host_name="", ics_url=""):
         # "write", but this page is the visitor's: it keeps the state's four
         # promises (in progress, slot protected, don't rebook, self-updating)
         # in words a booker never needed the internals to understand.
-        body = (f"<div class=\"centerpiece panel\">"
-                f"<span class=\"status-orb pending\">{icon('clock', 'ic')}</span>"
+        body = (f"<div class=\"centerpiece panel dk-card\">"
                 f"<h1>Confirming your booking</h1>"
-                f"<p>Your slot is protected while we finish confirming it with "
-                f"the calendar. Please don't book again in the meantime — this "
-                f"page updates on its own and shows the result in a few "
-                f"seconds.</p></div>")
+                f"<p>Your slot is held. This page refreshes automatically.</p></div>")
         # The promise above has to be true without visitor effort: reload
         # until this page stops being what the server serves (a settled
         # operation renders a different page with no refresh tag).
@@ -670,38 +632,34 @@ def login_gate(login_url):
     so the host sees where the click leads before leaving for the provider."""
     body = (f"<div class=\"login-gate\">"
             f"<h1>Host console</h1>"
-            f"<p class=\"gate-sub\">Manage schedules, meeting types, bookings, and the "
-            f"calendar connection — signed in with the host account.</p>"
-            f"<a class=\"btn\" href=\"{_esc(login_url)}\">Log in</a>"
+            f"<a class=\"btn dk-button dk-button--primary\" href=\"{_esc(login_url)}\">Log in</a>"
             f"</div>")
     return http.html_response(200, shell("Scheduler admin", body, main_class="login",
                                          admin_link=False))
 
 
 def admin_shell(email):
-    # The console wears the operations-register shell: a dark rail carries
-    # identity, the section switcher, and the session foot; the canvas keeps
-    # a quiet topbar over the working sections. The switcher keeps the
-    # .tabs hooks (data-tab buttons, aria-pressed) so admin.js is untouched.
     nav = "".join(
-        f'<button class="nav-item" data-tab="{tab}" aria-pressed="{"true" if tab == "overview" else "false"}">'
+        f'<button type="button" class="dk-tab" id="tab-{tab}" data-tab="{tab}" '
+        f'role="tab" aria-controls="{tab}" aria-selected="{str(tab == "overview").lower()}">'
         f"{label}</button>"
         for tab, label in (("overview", "Overview"), ("types", "Event types"),
                            ("bookings", "Bookings"), ("settings", "Settings")))
-    body = f"""<div class="admin-shell">
-<aside class="admin-rail">
-<div class="rail-brand"><span class="rail-mark">{icon('calendar')}</span><span class="rail-wordmark">Scheduler</span></div>
-<nav class="tabs" aria-label="Admin sections">{nav}</nav>
-<div class="rail-foot"><span class="whoami">Signed in as <strong>{_esc(email)}</strong></span><a href="/auth/logout">Sign out</a></div>
-</aside>
-<div class="admin-canvas">
-<header class="topbar"><h1>Scheduler admin</h1></header>
-<section class="admin-section" id="overview"></section>
-<section class="admin-section" id="types" hidden></section>
-<section class="admin-section" id="bookings" hidden></section>
-<section class="admin-section" id="settings" hidden></section>
-</div>
+    sections = "".join(
+        f'<section class="admin-section dk-stack dk-stack--section" id="{tab}" '
+        f'role="tabpanel" aria-labelledby="tab-{tab}"'
+        f'{" hidden" if tab != "overview" else ""}></section>'
+        for tab in ("overview", "types", "bookings", "settings"))
+    body = f"""<div class="admin-shell dk-stack dk-stack--section">
+<header class="admin-header dk-page-header">
+<div class="dk-page-header__main"><h1 class="dk-page-header__title">Scheduler admin</h1></div>
+<div class="admin-account dk-cluster"><span class="whoami">{_esc(email)}</span>
+<a class="btn secondary sm dk-button dk-button--secondary dk-button--sm" href="/auth/logout">Sign out</a></div>
+</header>
+<nav class="dk-tabs" role="tablist" aria-label="Admin sections">{nav}</nav>
+{sections}
 </div>
 <div id="admin-root" data-config='{json.dumps({"zones": list(COMMON_ZONES)})}'></div>"""
-    return http.html_response(200, shell("Scheduler admin", body, scripts=("admin.js",),
+    return http.html_response(200, shell("Scheduler admin", body,
+                                         scripts=("dakit/tabs.js", "dakit/collection.js", "admin.js"),
                                          admin_link=False, body_class="admin"))

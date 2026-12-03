@@ -16,7 +16,7 @@ def test_successful_pause_toggles_keep_the_keyboard_on_the_fresh_toggle():
     js = _admin_js()
     handler = js.split('btn.addEventListener("click"', 1)[1]
     assert "loadOverview().then" in handler.split("} catch (err)", 1)[0]
-    assert 'document.querySelector("#overview .panel-head .btn")' in handler
+    assert 'document.querySelector("#overview .next-bookings .panel-head .btn")' in handler
     # A failed refetch leaves the old button in place: re-enable and hold.
     assert "btn.disabled = false; btn.focus();" in handler
 
@@ -106,7 +106,7 @@ def test_details_editor_flags_bad_fields_before_the_save_flies():
     save = editor.split("save.addEventListener", 1)[1]
     preflight = save.split("try {", 1)[0]
     assert "Give the type a name." in preflight
-    assert "no spaces or slashes" in preflight
+    assert "Use letters, numbers, and hyphens." in preflight
     assert "between 1 and 180 minutes" in preflight
     assert "Tick at least one length." in preflight
     assert "Fix the highlighted fields." in preflight
@@ -133,7 +133,7 @@ def test_details_editor_hides_the_whole_fixed_length_affordance():
     row = details.split("const pickRow", 1)[0]
     assert 'createTextNode("Fixed length")' in row
     wrap = row.split("const fixedWrap", 1)[1]
-    assert 'createTextNode(" — ")' in wrap
+    assert 'createTextNode(" ")' in wrap
 
 
 def test_duration_chips_keep_their_glyph_square_and_target_big():
@@ -143,12 +143,10 @@ def test_duration_chips_keep_their_glyph_square_and_target_big():
     # square, and the panel scrolls clear of the sticky head.
     css = (render.WEB_DIR / "app.css").read_text()
     q_check = css.split("\n.q-check {", 1)[1].split("}", 1)[0]
-    assert "min-height: 2.75rem" in q_check
-    glyph = css.split("\n.q-check input {", 1)[1].split("}", 1)[0]
-    assert "min-height: 0" in glyph
-    number = css.split('.q-check input[type="number"] {', 1)[1].split("}", 1)[0]
-    assert "min-height: 2.75rem" in number
-    assert ".q-editor { scroll-margin-top: 4.75rem; }" in css
+    assert "min-height: var(--dk-size-touch)" in q_check
+    dakit = (render.WEB_DIR / "dakit" / "dakit.css").read_text(encoding="utf-8")
+    assert '.dk-check input[type="checkbox"] { width: 16px; height: 16px;' in dakit
+    assert '.q-editor { scroll-margin-block-start: var(--dk-gap-section); }' in css
 
 
 def test_details_editor_hands_the_keyboard_to_its_own_button():
@@ -177,7 +175,7 @@ def test_new_type_creates_with_a_slug_that_steals_no_address():
     js = _admin_js()
     # The action lives in the section head, so it exists even on an empty
     # list, where it is the only way forward.
-    assert 'head.appendChild(el("h2", "Event types"));' in js
+    assert 'title: "Event types",' in js
     create = js.split('create.addEventListener("click"', 1)[1]
     preflight = create.split("await call(", 1)[0]
     assert "taken.add(t.slug);" in js
@@ -225,8 +223,8 @@ def test_duration_cells_render_as_atomic_chips():
     # length to the next line and no separator slash can strand at either
     # edge of a wrapped line ("30 min /" or "/ 1 hour").
     js = _admin_js()
-    assert 'row.className = "duration-chips"' in js
-    assert 'chip.className = "meta-chip"' in js
+    assert 'row.className = "duration-chips dk-cluster"' in js
+    assert 'chip.className = "meta-chip dk-chip"' in js
     cell = js.split("const durationCell =", 1)[1].split("row.appendChild", 1)[0]
     assert "durationChips(" in cell
 
@@ -246,17 +244,16 @@ def test_a_failed_upcoming_load_never_reads_as_an_empty_shelf():
     # outage.
     assert overview.count(".catch(() => ({}))") == 3
     failed = overview.split("upcoming === null", 1)[1]
-    assert 'failed.className = "empty-state error"' in failed
+    assert 'failed.className = "empty-state error dk-callout dk-callout--danger"' in failed
     assert 'el("p", "Could not load upcoming bookings.")' in failed
-    assert failed.count('retry.className = "btn sm"') == 1
+    assert failed.count('retry.className = "btn sm dk-button dk-button--primary dk-button--sm"') == 1
     assert "again.focus({ preventScroll: true })" in failed
     assert "retry.disabled = false; retry.focus();" in failed
     # The true empty keeps its quiet voice but wears the console's shared
     # dashed empty-state panel — a lone hint line under the head read as a
     # second, lesser design system beside the tabs' empty states.
     quiet = failed.split("} else if (!list.length)", 1)[1]
-    assert 'emptyPanel("Nothing booked ahead.",' in quiet
-    assert "Share a booking link from your event types" in quiet
+    assert 'emptyPanel("No upcoming bookings")' in quiet
 
 
 def test_a_rejected_address_flags_the_slug_field_itself():
@@ -278,7 +275,7 @@ def test_a_rejected_address_flags_the_slug_field_itself():
     assert "flag(slugInput, slugField.querySelector(\".error\")" in catch
     assert "slugInput.focus();" in catch
     assert 'note.textContent = "Fix the highlighted fields."' in catch
-    assert "Could not save —" in catch
+    assert "Could not save." in catch
 
 
 def test_print_drops_the_console_tab_bar():
@@ -287,7 +284,8 @@ def test_print_drops_the_console_tab_bar():
     # types and their details, not the console's navigation.
     css = (render.WEB_DIR / "app.css").read_text()
     print_block = css.split("@media print {", 1)[1].split("forced colors", 1)[0]
-    assert ".tabs { display: none !important; }" in print_block
+    assert ".admin-shell > .dk-tabs," in print_block
+    assert "display: none !important" in print_block
 
 
 
@@ -314,7 +312,7 @@ def test_the_connection_card_starts_the_machine_identity_connect_and_picks_the_c
     # select so screen readers name the control.
     overview = _admin_js().split("async function loadOverview", 1)[1].split(
         "async function loadTypes", 1)[0]
-    assert 'el("button", "Authorize with Google")' in overview
+    assert '"Authorize with Google"' in overview
     assert 'call("/dapier/connect", { method: "POST", body: "{}" })' in overview
     assert "window.location.href = res.authorize_url" in overview
     assert 'call("/calendar/options").catch(() => null)' in overview
@@ -333,7 +331,7 @@ def test_the_connection_card_starts_the_machine_identity_connect_and_picks_the_c
     # select so screen readers name the control.
     overview = _admin_js().split("async function loadOverview", 1)[1].split(
         "async function loadTypes", 1)[0]
-    assert 'el("button", "Authorize with Google")' in overview
+    assert '"Authorize with Google"' in overview
     assert 'call("/dapier/connect", { method: "POST", body: "{}" })' in overview
     assert "window.location.href = res.authorize_url" in overview
     assert 'call("/calendar/options").catch(() => null)' in overview

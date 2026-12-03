@@ -23,8 +23,16 @@
     return data;
   }
 
+  function inputOf(type) {
+    const node = document.createElement("input");
+    node.type = type;
+    return node;
+  }
+
   function el(tag, text) {
     const node = document.createElement(tag);
+    const controls = { input: "dk-input", textarea: "dk-textarea", select: "dk-select", label: "dk-label" };
+    if (controls[tag]) node.classList.add(controls[tag]);
     if (text !== undefined) node.textContent = text;
     return node;
   }
@@ -42,7 +50,9 @@
 
   function badge(kind, text) {
     const b = el("span", text);
-    b.className = "badge" + (kind ? " " + kind : "");
+    const variants = { ok: "success", warn: "warning", danger: "danger", accent: "info" };
+    b.className = "badge dk-badge";
+    if (kind) b.classList.add("dk-badge--" + variants[kind]);
     return b;
   }
 
@@ -62,9 +72,6 @@
       const data = await call("/settings");
       if (!data || !data.host) throw new Error("the server returned an empty settings payload");
       settingsCache = data;
-      const tz = (settingsCache.host || {}).timezone || "";
-      const note = document.getElementById("tz-note");
-      if (tz && note) note.textContent = `Times shown in ${tz} — the zone from Settings`;
     }
     return settingsCache;
   }
@@ -100,27 +107,14 @@
   // every slash-joined layout ("30 min /" | "/ 1 hour").
   const durationChips = (mins) => {
     const row = el("span");
-    row.className = "duration-chips";
+    row.className = "duration-chips dk-cluster";
     for (const m of mins) {
       const chip = el("span", fmtDuration(m));
-      chip.className = "meta-chip";
+      chip.className = "meta-chip dk-chip";
       row.appendChild(chip);
     }
     return row;
   };
-
-  function statTile(label, valueContent, meta) {
-    const tile = el("div");
-    tile.className = "stat";
-    tile.appendChild(el("p", label)).className = "stat-label";
-    const value = el("p");
-    value.className = "stat-value";
-    if (typeof valueContent === "string") value.appendChild(el("span", valueContent));
-    else value.appendChild(valueContent);
-    tile.appendChild(value);
-    if (meta) tile.appendChild(el("p", meta)).className = "stat-meta";
-    return tile;
-  }
 
   // "Not verified yet" is a neutral state, not a failure: red is reserved
   // for connections that were checked and failed.
@@ -133,17 +127,19 @@
   function show(section) {
     document.querySelectorAll(".admin-section").forEach((s) => { s.hidden = s.id !== section; });
     document.querySelectorAll("[data-tab]").forEach((b) => {
-      b.setAttribute("aria-pressed", b.dataset.tab === section ? "true" : "false");
+      const selected = b.dataset.tab === section;
+      b.setAttribute("aria-selected", String(selected));
+      b.tabIndex = selected ? 0 : -1;
     });
     // A slow or failed fetch must never leave the tab silently blank: show
     // skeletons while loading, and on failure say so with a way back in.
     const box = document.getElementById(section);
     box.innerHTML = "";
     const loading = el("div");
-    loading.className = "tab-loading";
+    loading.className = "tab-loading dk-stack dk-stack--tight";
     loading.setAttribute("role", "status");
     loading.setAttribute("aria-label", "Loading");
-    for (let i = 0; i < 4; i++) loading.appendChild(el("div", "")).className = "skeleton-row";
+    for (let i = 0; i < 4; i++) loading.appendChild(el("div", "")).className = "skeleton-row dk-skeleton";
     box.appendChild(loading);
     const settled = loaders[section]();
     settled.catch((err) => {
@@ -152,11 +148,11 @@
       // A failed fetch is an error, not an empty shelf: the .error modifier
       // swaps the dashed "nothing here" frame for a solid, full-width card
       // with recovery as the one visible action.
-      panel.className = "empty-state error";
+      panel.className = "empty-state error dk-callout dk-callout--danger";
       panel.setAttribute("role", "alert");
-      panel.appendChild(el("p", `Could not load this section — ${why(err)}.`));
+      panel.appendChild(el("p", `Could not load this section. ${cap(why(err))}.`));
       const retry = el("button", "Retry");
-      retry.className = "btn sm";
+      retry.className = "btn sm dk-button dk-button--primary dk-button--sm";
       retry.addEventListener("click", () => {
         const reloading = show(section);
         // The clicked Retry is about to be removed; hold keyboard position
@@ -184,7 +180,7 @@
     const wrap = el("div");
     wrap.className = "table-scroll";
     const table = el("table");
-    table.className = "admin";
+    table.className = "admin dk-table";
     const thead = el("thead");
     const head = el("tr");
     headers.forEach(([label, cls]) => {
@@ -205,14 +201,14 @@
   // table never delivers. Same anatomy as the landing's — h2 lead, muted p.
   function emptyPanel(title, hint) {
     const panel = el("div");
-    panel.className = "empty-state";
-    panel.appendChild(el("h2", title));
-    if (hint) panel.appendChild(el("p", hint));
+    panel.className = "empty-state dk-empty dk-empty--compact";
+    panel.appendChild(el("h2", title)).className = "dk-empty__title";
+    if (hint) panel.appendChild(el("p", hint)).className = "dk-empty__desc";
     return panel;
   }
 
   async function loadOverview() {
-    const [data, settings, typeData, upcoming, conn, calOpts, zoom] = await Promise.all([
+    const [data, , typeData, upcoming, conn, calOpts, zoom] = await Promise.all([
       call("/overview"),
       hostSettings(),
       call("/event-types").catch(() => ({})),
@@ -227,29 +223,15 @@
     const health = data.health || {};
     const box = document.getElementById("overview");
     box.innerHTML = "";
-    const grid = el("div");
-    grid.className = "stat-grid";
-    grid.appendChild(statTile("Upcoming bookings", String(data.upcoming_count)));
-    grid.appendChild(statTile("Pending operations", String(data.pending_operations),
-      data.pending_operations > 0 ? "Being reconciled with the calendar" : ""));
-    grid.appendChild(statTile("Calendar", healthBadge(health.calendar || "unknown"),
-      health.last_check ? `Last check ${fmtWhen(health.last_check)}` : "Not checked yet"));
-    grid.appendChild(statTile("Dapier", healthBadge(health.dapier || "unknown"),
-      "Provider connection"));
-    grid.appendChild(statTile("New bookings", badge(data.paused ? "danger" : "ok", data.paused ? "Paused" : "Open")));
-    box.appendChild(grid);
-    // The connection card sits between the stats and the bookings shelf:
-    // without a granted Dapier connection nothing downstream can work, so
-    // it is the first thing a first-run host should meet — with the
-    // authorize hand-off one click away rather than living in the README.
     const connPanel = el("div");
-    connPanel.className = "panel calendar-connection";
+    connPanel.className = "panel calendar-connection dk-card dk-stack";
     const connHead = el("div");
-    connHead.className = "panel-head";
-    connHead.appendChild(el("h2", "Calendar connection"));
+    connHead.className = "panel-head dk-cluster";
+    connHead.appendChild(el("h2", "Connections"));
     if (conn.connection_ref) {
-      const auth = el("button", "Authorize with Google");
-      auth.className = "btn sm";
+      const auth = el("button", conn.health === "ok" ? "Reauthorize Google" : "Authorize with Google");
+      auth.className = "btn sm dk-button dk-button--sm " + (conn.health !== "ok"
+        ? "dk-button--primary" : "dk-button--secondary");
       auth.type = "button";
       auth.addEventListener("click", async () => {
         // The consent URL comes from the machine-identity connect flow, so
@@ -264,7 +246,7 @@
           const note = el("span");
           note.className = "saved-note error visible";
           note.setAttribute("role", "alert");
-          note.textContent = `Could not start the authorization — ${why(err)}.`;
+          note.textContent = `Could not start the authorization. ${cap(why(err))}.`;
           connHead.appendChild(note);
           setTimeout(() => note.remove(), 4000);
         }
@@ -272,30 +254,24 @@
       connHead.appendChild(auth);
     }
     connPanel.appendChild(connHead);
-    const connLine = el("p");
-    connLine.className = "conn-line";
-    connLine.appendChild(el("strong", "Connection "));
-    connLine.appendChild(document.createTextNode(conn.connection_ref || "not configured"));
-    connLine.appendChild(document.createTextNode(" · "));
+    const connLine = el("div");
+    connLine.className = "conn-line dk-cluster";
+    connLine.appendChild(el("strong", "Google Calendar"));
     connLine.appendChild(healthBadge(conn.health || "unknown"));
+    if (conn.expected_account) connLine.appendChild(el("span", conn.expected_account));
     connPanel.appendChild(connLine);
-    const connAccount = el("p");
-    connAccount.className = "conn-line";
-    if (conn.expected_account) {
-      connAccount.appendChild(el("strong", "Calendar account "));
-      connAccount.appendChild(document.createTextNode(conn.expected_account));
-    } else {
-      connAccount.appendChild(document.createTextNode(
-        "Not authorized yet — Authorize with Google verifies your account and grants this scheduler access."));
+
+    if (health.calendar !== "ok" && health.last_check) {
+      const calendarCheck = el("p", `Last calendar check: ${fmtWhen(health.last_check)}`);
+      calendarCheck.className = "hint time-data";
+      connPanel.appendChild(calendarCheck);
     }
-    connPanel.appendChild(connAccount);
     // The Zoom line rides in the same connection panel: meetings on
     // auto_zoom event types need this connection authorized, and the badge
     // answers "is it live" the same way the calendar line does.
     const zoomLine = el("p");
-    zoomLine.className = "conn-line";
+    zoomLine.className = "conn-line dk-cluster";
     zoomLine.appendChild(el("strong", "Zoom meetings "));
-    zoomLine.appendChild(document.createTextNode("· "));
     zoomLine.appendChild(healthBadge(zoom.health || "unknown"));
     if (zoom.expected_account) {
       zoomLine.appendChild(document.createTextNode(" · "));
@@ -303,7 +279,8 @@
     }
     if (zoom.health !== "ok" && conn.connection_ref) {
       const zoomAuth = el("button", "Authorize with Zoom");
-      zoomAuth.className = "btn sm secondary";
+      zoomAuth.className = "btn sm dk-button dk-button--sm " + (conn.health === "ok"
+        ? "dk-button--primary" : "dk-button--secondary");
       zoomAuth.type = "button";
       zoomAuth.addEventListener("click", async () => {
         // Same machine-identity hand-off as the Google button: the host
@@ -317,7 +294,7 @@
           const note = el("span");
           note.className = "saved-note error visible";
           note.setAttribute("role", "alert");
-          note.textContent = `Could not start the authorization — ${why(err)}.`;
+          note.textContent = `Could not start the authorization. ${cap(why(err))}.`;
           zoomLine.appendChild(note);
           setTimeout(() => note.remove(), 4000);
         }
@@ -331,7 +308,7 @@
       // no calendar selected every booking attempt fails closed, so the
       // choice is the panel's whole point, not a hidden settings field.
       const picker = el("div");
-      picker.className = "conn-picker";
+      picker.className = "conn-picker dk-cluster";
       const label = el("label", "Calendar for bookings");
       label.htmlFor = "calendar-select";
       const select = el("select");
@@ -360,7 +337,7 @@
         select.insertBefore(placeholder, select.firstChild);
       }
       const save = el("button", "Save");
-      save.className = "btn sm secondary";
+      save.className = "btn sm secondary dk-button dk-button--secondary dk-button--sm";
       save.type = "button";
       save.disabled = select.value === selected;
       select.addEventListener("change", () => { save.disabled = false; });
@@ -382,7 +359,7 @@
           const note = el("span");
           note.className = "saved-note error visible";
           note.setAttribute("role", "alert");
-          note.textContent = `Could not save that choice — ${why(err)}.`;
+          note.textContent = `Could not save that choice. ${cap(why(err))}.`;
           picker.appendChild(note);
           setTimeout(() => note.remove(), 4000);
         }
@@ -392,12 +369,11 @@
       picker.appendChild(save);
       connPanel.appendChild(picker);
     }
-    box.appendChild(connPanel);
     // The pause control lives in the schedule panel's header row: a button
     // floating between the stat tiles and the panel read as an orphan with
     // no object, and it governs exactly what this panel shows.
     const btn = el("button", data.paused ? "Resume new bookings" : "Pause new bookings");
-    btn.className = "btn secondary sm";
+    btn.className = "btn secondary sm dk-button dk-button--secondary dk-button--sm";
     btn.addEventListener("click", async () => {
       // Every other action here speaks when it fails; a dead-looking toggle
       // would be the one silent surface. Locked while in flight so a double
@@ -413,7 +389,7 @@
         // flipped label — put them back on it (and on a failed refetch the
         // old button never left, so re-enable and hold it there).
         loadOverview().then(() => {
-          const again = document.querySelector("#overview .panel-head .btn");
+          const again = document.querySelector("#overview .next-bookings .panel-head .btn");
           if (again) again.focus();
         }, () => { btn.disabled = false; btn.focus(); });
       } catch (err) {
@@ -421,7 +397,7 @@
         // Disabling the focused button dropped the keyboard to the body;
         // put it back where the verdict lands.
         btn.focus();
-        note.textContent = `Could not save that change — ${why(err)}.`;
+        note.textContent = `Could not save that change. ${cap(why(err))}.`;
         note.className = "saved-note error visible";
         note.setAttribute("role", "alert");
         panelHead.appendChild(note);
@@ -429,12 +405,21 @@
       }
     });
     const panel = el("div");
-    panel.className = "panel next-bookings";
+    panel.className = "panel next-bookings dk-card dk-stack";
     const panelHead = el("div");
-    panelHead.className = "panel-head";
-    panelHead.appendChild(el("h2", "Next bookings"));
-    panelHead.appendChild(btn);
+    panelHead.className = "panel-head dk-cluster";
+    panelHead.appendChild(el("h2", "Upcoming bookings"));
+    const bookingActions = el("div");
+    bookingActions.className = "dk-cluster";
+    bookingActions.appendChild(badge(data.paused ? "warn" : "ok", data.paused ? "Paused" : "Open"));
+    bookingActions.appendChild(btn);
+    panelHead.appendChild(bookingActions);
     panel.appendChild(panelHead);
+    if (data.pending_operations > 0) {
+      const pending = el("p", `${data.pending_operations} calendar updates pending`);
+      pending.className = "hint time-data";
+      panel.appendChild(pending);
+    }
     const list = upcoming ? (upcoming.bookings || []).slice(0, 5) : [];
     if (upcoming === null) {
       // A failed load is an error, not an empty shelf: "Nothing booked
@@ -442,11 +427,11 @@
       // bookings. The panel keeps its head; the body wears the tab loader's
       // .empty-state.error dress, scoped to this panel.
       const failed = el("div");
-      failed.className = "empty-state error";
+      failed.className = "empty-state error dk-callout dk-callout--danger";
       failed.setAttribute("role", "alert");
       failed.appendChild(el("p", "Could not load upcoming bookings."));
       const retry = el("button", "Retry");
-      retry.className = "btn sm";
+      retry.className = "btn sm dk-button dk-button--primary dk-button--sm";
       retry.addEventListener("click", () => {
         // The clicked Retry is rebuilt away by the reload: on success land
         // on the fresh panel, on a still-dead refetch re-enable and hold.
@@ -462,8 +447,7 @@
       // Same dashed grammar as the tabs' empty states: a lone hint line
       // under the head reads as a lesser design system, and the first-run
       // overview should point forward instead of dead-ending.
-      panel.appendChild(emptyPanel("Nothing booked ahead.",
-        "Confirmed bookings appear here. Share a booking link from your event types to fill the calendar."));
+      panel.appendChild(emptyPanel("No upcoming bookings"));
     }
     for (const b of list) {
       const row = el("div");
@@ -477,11 +461,11 @@
     }
     if (upcoming && (upcoming.bookings || []).length > 5) {
       const more = el("button", "View all bookings");
-      more.className = "btn sm secondary";
+      more.className = "btn sm secondary dk-button dk-button--secondary dk-button--sm";
       more.addEventListener("click", () => show("bookings"));
       panel.appendChild(more);
     }
-    box.appendChild(panel);
+    box.append(panel, connPanel);
   }
 
   // The one open row editor across the table — details or questions — as
@@ -505,26 +489,14 @@
     const data = await call("/event-types");
     const box = document.getElementById("types");
     box.innerHTML = "";
-    // The tab's one primary action lives beside its heading like every
-    // other section's — and stays there on an empty list, where it is the
-    // only way forward.
-    const head = el("div");
-    head.className = "panel-head";
-    head.appendChild(el("h2", "Event types"));
-    const create = el("button", "New type");
-    create.type = "button";
-    create.className = "btn sm";
+    const create = dakitCollection.createButton({ label: "New event type" });
     const createNote = el("span");
     createNote.className = "saved-note";
-    // Head grammar is h2 left, actions right — but space-between reads a
-    // bare third child as an invisible right edge, dropping the button to
-    // the column's middle. Button and note travel as one right-hand pair.
-    const end = el("div");
-    end.className = "panel-head-end";
-    end.appendChild(create);
-    end.appendChild(createNote);
-    head.appendChild(end);
-    box.appendChild(head);
+    box.appendChild(dakitCollection.header({
+      title: "Event types",
+      create,
+      actions: [createNote],
+    }));
     // Slug pointers are last-write-wins server-side: a colliding slug
     // would silently steal another type's public address, so the create
     // uniquifies against every live slug and alias before it flies.
@@ -559,7 +531,7 @@
       } catch (err) {
         create.disabled = false;
         create.focus();
-        createNote.textContent = `Could not create the type — ${why(err)}.`;
+        createNote.textContent = `Could not create the type. ${cap(why(err))}.`;
         createNote.className = "saved-note error visible";
         createNote.setAttribute("role", "alert");
         setTimeout(() => {
@@ -570,11 +542,7 @@
     });
     const types = data.event_types || [];
     if (!types.length) {
-      // The create button above stays — on an empty shelf it is the
-      // only way forward — but the table never renders: its headers
-      // promise data the shelf cannot fill.
-      box.appendChild(emptyPanel("No event types yet.",
-        "Create one with the button above."));
+      box.appendChild(emptyPanel("No event types"));
       return;
     }
     const { wrap, tbody } = tableView([["Title", "col-title"], ["Slug", "col-slug"], ["Duration", "col-fit"], ["Visibility", "col-fit"], ["", "col-actions"]]);
@@ -607,10 +575,11 @@
       const actions = el("td");
       actions.className = "actions";
       const stack = el("div");
-      stack.className = "actions-stack";
+      stack.className = "actions-stack dk-cluster";
       const disabling = t.visibility !== "disabled";
       const toggle = el("button", disabling ? "Disable" : "Enable");
-      toggle.className = "btn sm " + (disabling ? "danger" : "secondary");
+      toggle.className = "btn sm dk-button dk-button--sm " + (disabling
+        ? "danger dk-button--danger" : "secondary dk-button--secondary");
       // Hiding a type takes bookings off the public site, so it gets the
       // same two-step arm as a cancel. Failure surfaces as a note beside
       // the actions, never inside the button label: buttons stay nowrap,
@@ -661,7 +630,7 @@
             toggleNote.setAttribute("role", "alert");
             actions.appendChild(toggleNote);
           }
-          toggleNote.textContent = `Could not save that change — ${why(err)}.`;
+          toggleNote.textContent = `Could not save that change. ${cap(why(err))}.`;
           clearTimeout(toggleNoteTimer);
           toggleNoteTimer = setTimeout(() => { toggleNote.remove(); toggleNote = null; }, 4000);
         }
@@ -675,7 +644,7 @@
       // with this attribute: a bare [aria-expanded] would match whichever
       // expandable button comes first and land the keyboard on the wrong one.
       const details = el("button", "Details");
-      details.className = "btn sm secondary";
+      details.className = "btn sm secondary dk-button dk-button--secondary dk-button--sm";
       details.dataset.editor = "details";
       details.setAttribute("aria-expanded", "false");
       details.addEventListener("click", () => {
@@ -689,7 +658,7 @@
       });
       stack.appendChild(details);
       const edit = el("button", "Questions");
-      edit.className = "btn sm secondary";
+      edit.className = "btn sm secondary dk-button dk-button--secondary dk-button--sm";
       edit.dataset.editor = "questions";
       edit.setAttribute("aria-expanded", "false");
       edit.addEventListener("click", () => {
@@ -708,7 +677,7 @@
       stack.appendChild(edit);
       const dup = el("button", "Duplicate");
       dup.type = "button";
-      dup.className = "btn sm secondary";
+      dup.className = "btn sm secondary dk-button dk-button--secondary dk-button--sm";
       // A copy destroys nothing, so unlike the disable toggle this flies
       // without an arm step. Failure surfaces beside the actions with the
       // toggle's one-note-per-row grammar.
@@ -743,7 +712,7 @@
             dupNote.setAttribute("role", "alert");
             actions.appendChild(dupNote);
           }
-          dupNote.textContent = `Could not duplicate that type — ${why(err)}.`;
+          dupNote.textContent = `Could not duplicate that type. ${cap(why(err))}.`;
           clearTimeout(dupNoteTimer);
           dupNoteTimer = setTimeout(() => { dupNote.remove(); dupNote = null; }, 4000);
         }
@@ -751,7 +720,7 @@
       stack.appendChild(dup);
       const preview = el("a", "Preview");
       preview.href = `/${t.slug}`;
-      preview.className = "btn sm secondary";
+      preview.className = "btn sm secondary dk-button dk-button--secondary dk-button--sm";
       stack.appendChild(preview);
       actions.appendChild(stack);
       row.appendChild(actions);
@@ -783,7 +752,7 @@
     cell.colSpan = 5;
     editorRow.appendChild(cell);
     const panel = el("div");
-    panel.className = "panel q-editor";
+    panel.className = "panel q-editor dk-card";
     panel.setAttribute("aria-label", `Details for ${t.title}`);
     const seedFixed = Number(t.fixed_duration_min);
     const draft = {
@@ -798,13 +767,13 @@
     };
     const save = el("button", "Save details");
     save.type = "button";
-    save.className = "btn";
+    save.className = "btn dk-button dk-button--primary";
     const close = el("button", "Close");
     close.type = "button";
-    close.className = "btn secondary";
+    close.className = "btn secondary dk-button dk-button--secondary";
     close.addEventListener("click", () => { if (requestClose()) closeEditor(); });
     const head = el("div");
-    head.className = "panel-head";
+    head.className = "panel-head dk-cluster";
     head.appendChild(el("h2", "Type details"));
     panel.appendChild(head);
     const intro = el("p", "The name, description, page address, and meeting length visitors see.");
@@ -812,7 +781,7 @@
     panel.appendChild(intro);
     const fieldError = (field, id) => {
       const err = el("span");
-      err.className = "error";
+      err.className = "error dk-field-error";
       err.id = id;
       err.setAttribute("role", "alert");
       field.appendChild(err);
@@ -840,7 +809,7 @@
     descInput.rows = 3;
     descInput.value = draft.description;
     descField.append(descLab, descInput);
-    descField.appendChild(el("span", "Shown under the name on the public page.")).className = "hint";
+    descField.appendChild(el("span", "Shown on the booking page.")).className = "hint";
     panel.appendChild(descField);
     const slugField = el("div");
     slugField.className = "field";
@@ -856,7 +825,7 @@
     slugHint.id = "det-slug-hint";
     slugHint.className = "hint";
     const slugCode = el("code", `/${draft.slug || "…"}`);
-    slugHint.append("Public page address: ", slugCode, ". Changing it moves the page — old links stop working.");
+    slugHint.append("Public page address: ", slugCode, ". Changing it breaks existing links.");
     slugField.appendChild(slugHint);
     // The address hint mirrors the field live: an admin renaming the slug
     // watches the URL move as they type, not after the save.
@@ -870,8 +839,8 @@
     const LOCATION_LABELS = [
       ["fixed_text", "A place or note"],
       ["fixed_url", "A link invitees open"],
-      ["auto_zoom", "Zoom — link created automatically"],
-      ["auto_meet", "Google Meet — link created automatically"],
+      ["auto_zoom", "Zoom (automatic link)"],
+      ["auto_meet", "Google Meet (automatic link)"],
       ["provided_later", "Decided later"],
     ];
     const locField = el("div");
@@ -906,9 +875,8 @@
     durGroup.setAttribute("role", "radiogroup");
     durGroup.setAttribute("aria-label", "Meeting length");
     const fixedRow = el("label");
-    fixedRow.className = "q-check dur-row";
-    const fixedRadio = el("input");
-    fixedRadio.type = "radio";
+    fixedRow.className = "q-check dur-row dk-check";
+    const fixedRadio = inputOf("radio");
     fixedRadio.name = "det-duration-mode";
     fixedRadio.value = "fixed";
     fixedRadio.checked = draft.mode === "fixed";
@@ -919,7 +887,7 @@
     // nothing, when invitee-picks was chosen.
     const fixedWrap = el("span");
     fixedWrap.className = "dur-fixed";
-    fixedWrap.appendChild(document.createTextNode(" — "));
+    fixedWrap.appendChild(document.createTextNode(" "));
     const fixedInput = el("input");
     fixedInput.type = "number";
     fixedInput.min = "1";
@@ -932,9 +900,8 @@
     fixedRow.appendChild(fixedWrap);
     durGroup.appendChild(fixedRow);
     const pickRow = el("label");
-    pickRow.className = "q-check dur-row";
-    const pickRadio = el("input");
-    pickRadio.type = "radio";
+    pickRow.className = "q-check dur-row dk-check";
+    const pickRadio = inputOf("radio");
     pickRadio.name = "det-duration-mode";
     pickRadio.value = "selectable";
     pickRadio.checked = draft.mode === "selectable";
@@ -947,9 +914,8 @@
     chips.setAttribute("aria-label", "Lengths invitees can pick");
     for (const min of PICKABLE_DURATIONS) {
       const chip = el("label");
-      chip.className = "q-check";
-      const box = el("input");
-      box.type = "checkbox";
+      chip.className = "q-check dk-check";
+      const box = inputOf("checkbox");
       box.value = String(min);
       box.checked = draft.allowed.has(min);
       box.addEventListener("change", () => {
@@ -972,7 +938,7 @@
     fieldError(durField, "det-err-duration");
     panel.appendChild(durField);
     const foot = el("div");
-    foot.className = "form-actions";
+    foot.className = "form-actions dk-cluster";
     const note = el("span");
     note.className = "saved-note";
     note.setAttribute("role", "status");
@@ -985,7 +951,7 @@
       if (!dirty) return true;
       if (!discardArmed) {
         discardArmed = true;
-        note.textContent = "Unsaved edits — close again to discard them.";
+        note.textContent = "Close again to discard unsaved changes.";
         note.classList.add("error", "visible");
         clearTimeout(disarmTimer);
         disarmTimer = setTimeout(() => {
@@ -1039,7 +1005,7 @@
       }
       if (!draft.slug || /\s/.test(draft.slug) || draft.slug.includes("/")) {
         flag(slugInput, slugField.querySelector(".error"),
-          "Use letters, numbers and hyphens — no spaces or slashes.");
+          "Use letters, numbers, and hyphens.");
       }
       if (draft.mode === "fixed") {
         const n = Number(fixedInput.value);
@@ -1109,7 +1075,7 @@
           // Disabling a focused button drops focus to the body; the
           // verdict's own button keeps a keyboard admin in the conversation.
           save.focus();
-          note.textContent = `Could not save — ${why(err)}.`;
+          note.textContent = `Could not save. ${cap(why(err))}.`;
         }
         note.setAttribute("role", "alert");
         note.classList.add("error", "visible");
@@ -1162,11 +1128,11 @@
 
   function questionCard(item, index, items, rerender) {
     const card = el("div");
-    card.className = "q-card";
+    card.className = "q-card dk-card";
     // Per-card verdict slot: the save pre-flight writes here so a bad
     // config is named on the field it belongs to, not in a footer note.
     const err = el("span");
-    err.className = "q-error";
+    err.className = "q-error dk-field-error";
     err.id = `q-err-${item.id}`;
     // Editing the flagged field withdraws the verdict, like the booking form.
     const liveClear = (input) => input.addEventListener("input", () => {
@@ -1175,7 +1141,7 @@
       card.querySelectorAll('[aria-invalid="true"]').forEach((n) => n.removeAttribute("aria-invalid"));
     });
     const head = el("div");
-    head.className = "q-card-head";
+    head.className = "q-card-head dk-cluster";
     // Sighted hosts get the same "Question N" anchor the aria-labels speak,
     // so a reorder is visible feedback, not a screen-reader-only event.
     const chip = el("span", `Q${index + 1}`);
@@ -1201,9 +1167,8 @@
     });
     head.appendChild(typeSelect);
     const required = el("label");
-    required.className = "q-check";
-    const requiredBox = el("input");
-    requiredBox.type = "checkbox";
+    required.className = "q-check dk-check";
+    const requiredBox = inputOf("checkbox");
     requiredBox.checked = item.required;
     requiredBox.addEventListener("change", () => { item.required = requiredBox.checked; });
     required.appendChild(requiredBox);
@@ -1213,7 +1178,7 @@
     if (item.type === "single_choice") {
       const choicesField = el("div");
       choicesField.className = "q-choices";
-      const choicesLabel = el("span", "Options — one per line");
+      const choicesLabel = el("span", "Options (one per line)");
       choicesLabel.className = "hint";
       choicesField.appendChild(choicesLabel);
       const choicesInput = el("textarea");
@@ -1227,9 +1192,8 @@
       liveClear(choicesInput);
       choicesField.appendChild(choicesInput);
       const other = el("label");
-      other.className = "q-check";
-      const otherBox = el("input");
-      otherBox.type = "checkbox";
+      other.className = "q-check dk-check";
+      const otherBox = inputOf("checkbox");
       otherBox.checked = item.allow_other;
       otherBox.addEventListener("change", () => { item.allow_other = otherBox.checked; });
       other.appendChild(otherBox);
@@ -1238,9 +1202,9 @@
       card.appendChild(choicesField);
     }
     const tail = el("div");
-    tail.className = "q-card-tail";
+    tail.className = "q-card-tail dk-cluster";
     const limitWrap = el("label");
-    limitWrap.className = "q-check";
+    limitWrap.className = "q-check dk-check";
     const limitInput = el("input");
     limitInput.type = "number";
     limitInput.min = "1";
@@ -1260,10 +1224,10 @@
     limitWrap.appendChild(document.createTextNode("Max characters"));
     tail.appendChild(limitWrap);
     const moves = el("div");
-    moves.className = "q-card-moves";
+    moves.className = "q-card-moves dk-cluster";
     const up = el("button", "↑");
     up.type = "button";
-    up.className = "btn sm secondary";
+    up.className = "btn sm secondary dk-button dk-button--secondary dk-button--sm";
     up.disabled = index === 0;
     up.addEventListener("click", () => {
       [items[index - 1], items[index]] = [items[index], items[index - 1]];
@@ -1272,7 +1236,7 @@
     });
     const down = el("button", "↓");
     down.type = "button";
-    down.className = "btn sm secondary";
+    down.className = "btn sm secondary dk-button dk-button--secondary dk-button--sm";
     down.disabled = index === items.length - 1;
     down.addEventListener("click", () => {
       [items[index + 1], items[index]] = [items[index], items[index + 1]];
@@ -1281,7 +1245,7 @@
     });
     const remove = el("button", "Remove");
     remove.type = "button";
-    remove.className = "btn sm danger";
+    remove.className = "btn sm danger dk-button dk-button--danger dk-button--sm";
     remove.addEventListener("click", () => { items.splice(index, 1); rerender(); });
     // "Move question 3 up" names a position, not a question — a screen-reader
     // host hopping these buttons hears numbers with nothing to anchor them.
@@ -1313,31 +1277,31 @@
     cell.colSpan = 5;
     editorRow.appendChild(cell);
     const panel = el("div");
-    panel.className = "panel q-editor";
+    panel.className = "panel q-editor dk-card";
     panel.setAttribute("aria-label", `Booking questions for ${t.title}`);
     const items = (t.questions || []).map(normalizeQuestion);
     let rerender;
     const save = el("button", "Save questions");
     save.type = "button";
-    save.className = "btn";
+    save.className = "btn dk-button dk-button--primary";
     const close = el("button", "Close");
     close.type = "button";
-    close.className = "btn secondary";
+    close.className = "btn secondary dk-button dk-button--secondary";
     close.addEventListener("click", () => { if (requestClose()) closeEditor(); });
     const list = el("div");
     rerender = () => {
       list.replaceChildren(...items.map((item, i) => questionCard(item, i, items, rerender)));
       if (!items.length) {
-        list.appendChild(el("p", "No questions yet — visitors are only asked for name and email."));
+        list.appendChild(el("p", "No custom questions."));
       }
     };
     rerender();
     const head = el("div");
-    head.className = "panel-head";
+    head.className = "panel-head dk-cluster";
     head.appendChild(el("h2", "Booking questions"));
     const add = el("button", "Add question");
     add.type = "button";
-    add.className = "btn sm secondary";
+    add.className = "btn sm secondary dk-button dk-button--secondary dk-button--sm";
     add.addEventListener("click", () => {
       items.push(normalizeQuestion({}, items.length));
       rerender();
@@ -1349,7 +1313,7 @@
     panel.appendChild(intro);
     panel.appendChild(list);
     const foot = el("div");
-    foot.className = "form-actions";
+    foot.className = "form-actions dk-cluster";
     const note = el("span");
     note.className = "saved-note";
     note.setAttribute("role", "status");
@@ -1364,7 +1328,7 @@
       if (!dirty) return true;
       if (!discardArmed) {
         discardArmed = true;
-        note.textContent = "Unsaved edits — close again to discard them.";
+        note.textContent = "Close again to discard unsaved changes.";
         note.classList.add("error", "visible");
         clearTimeout(disarmTimer);
         disarmTimer = setTimeout(() => {
@@ -1402,7 +1366,7 @@
         }
         if (item.type === "single_choice" && item.choices.filter((c) => c.trim()).length < 2) {
           const choicesInput = card.querySelector(".q-choices textarea");
-          if (choicesInput) return flag(choicesInput, "Add at least two options — one per line.");
+          if (choicesInput) return flag(choicesInput, "Enter at least two options, one per line.");
         }
         if (!(item.max_length >= 1 && item.max_length <= 5000)) {
           return flag(card.querySelector(".q-card-tail input"), "Max characters must be between 1 and 5000.");
@@ -1448,7 +1412,7 @@
         // keyboard back on the verdict's own button keeps a keyboard admin
         // in the conversation instead of dumping them at the document.
         save.focus();
-        note.textContent = `Could not save — ${why(err)}.`;
+        note.textContent = `Could not save. ${cap(why(err))}.`;
         note.setAttribute("role", "alert");
         note.classList.add("error", "visible");
       }
@@ -1501,9 +1465,9 @@
       const actions = el("td");
       actions.className = "actions";
       const stack = el("div");
-      stack.className = "actions-stack";
+      stack.className = "actions-stack dk-cluster";
       const cancel = el("button", "Cancel");
-      cancel.className = "btn sm danger";
+      cancel.className = "btn sm danger dk-button dk-button--danger dk-button--sm";
       // Two-step inline confirm, matching the manage page: the first click
       // arms, the second commits, and the arm expires (or Escape disarms)
       // so a stray double-click cannot cancel a booking.
@@ -1560,7 +1524,7 @@
           // The verdict belongs to the row the admin acted on — beside the
           // actions, matching the types table — not at the section top,
           // a screen away from a tall table's failing row.
-          showRowNote(`Could not cancel that booking — ${why(err)}.`);
+          showRowNote(`Could not cancel that booking. ${cap(why(err))}.`);
         }
       });
       cancel.addEventListener("keydown", (ev) => {
@@ -1585,7 +1549,7 @@
     box.innerHTML = "";
     const host = data.host || {};
     const card = el("div");
-    card.className = "panel settings-card";
+    card.className = "panel settings-card dk-card";
     const form = el("form");
     form.className = "admin-form";
     const fields = [
@@ -1651,7 +1615,7 @@
       // The failing field describes its own error, like the booking form:
       // the verdict sits under the input, and typing withdraws the flag.
       const fieldError = el("span");
-      fieldError.className = "error";
+      fieldError.className = "error dk-field-error";
       fieldError.setAttribute("role", "alert");
       wrap.appendChild(fieldError);
       input.addEventListener("input", () => {
@@ -1662,7 +1626,7 @@
     }
     const save = el("button", "Save settings");
     save.type = "submit";
-    save.className = "btn";
+    save.className = "btn dk-button dk-button--primary";
     const note = el("span", "Saved");
     note.className = "saved-note";
     note.setAttribute("role", "status");
@@ -1670,7 +1634,7 @@
     // form here: loose inline children would let a long verdict wrap around
     // the button, splitting the sentence beside and below it.
     const foot = el("div");
-    foot.className = "form-actions";
+    foot.className = "form-actions dk-cluster";
     foot.append(save, note);
     form.appendChild(foot);
     // The same rules the server enforces, run first so the failing field is
@@ -1738,7 +1702,7 @@
         note.classList.add("visible");
         setTimeout(() => note.classList.remove("visible"), 2400);
       } catch (err) {
-        note.textContent = `Could not save — ${why(err)}.`;
+        note.textContent = `Could not save. ${cap(why(err))}.`;
         note.setAttribute("role", "alert");
         note.classList.add("error", "visible");
       } finally {

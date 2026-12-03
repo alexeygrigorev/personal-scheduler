@@ -56,7 +56,7 @@ def test_receipt_offers_print():
     # control instead of a hidden Ctrl+P.
     resp = _receipt({"link": "https://meet.example.com/bk-0f41"})
     assert "window.print()" in resp["body"]
-    assert 'class="btn secondary"' in resp["body"]
+    assert 'class="btn secondary dk-button dk-button--secondary"' in resp["body"]
 
 
 def test_receipt_host_phrase_stays_glued_but_breakable():
@@ -83,37 +83,30 @@ def test_print_stylesheet_strips_the_sheet_to_the_record():
         assert selector in block
 
 
-def test_dark_scheme_answers_every_color_token():
-    # The OS picks the palette, so a color token born in :root but missed by
-    # the dark block renders its light value on dark surfaces — invisible
-    # text, blinding washes. Every color token must have a dark answer, and
-    # the page must declare both schemes so UA widgets follow along.
-    css = (render.WEB_DIR / "app.css").read_text()
-    assert "color-scheme: light dark" in css
-    root = css.split(":root {", 1)[1].split("\n}", 1)[0]
-    color_tokens = re.findall(r"^  (--[a-z0-9-]+): (?:#|rgba)", root, re.M)
-    assert color_tokens, "no color tokens found in :root"
-    dark = css.split("@media only screen and (prefers-color-scheme: dark)", 1)[1]
-    dark_root = dark.split(":root {", 1)[1].split("\n  }\n}", 1)[0]
-    for token in color_tokens:
-        assert re.search(rf"^\s*{re.escape(token)}:", dark_root, re.M), \
-            f"{token} has no dark value"
-    # White labels sit on --accent-fill; the fixed light-theme fill is what
-    # keeps them at 4.5:1, so the dark block must not lighten it.
-    assert "--accent-fill: #0b6745;" in root
-    assert "--accent-fill: #0b6745;" in dark_root
+def test_pages_load_dakit_styles_and_theme_boot():
+    response = _receipt({"link": "https://meet.example.com/bk-0f41"})
+    html = response["body"]
+    assert html.index('/assets/theme.js') < html.index('/assets/dakit/dakit.css')
+    assert html.index('/assets/dakit/dakit.css') < html.index('/assets/app.css')
+    assert 'name="color-scheme" content="light dark"' in html
+    theme = render.asset_response("theme.js")["body"]
+    assert 'matchMedia("(prefers-color-scheme: dark)")' in theme
 
 
-def test_dark_palette_stays_off_paper():
-    # The print sheet is the record on white paper: if the dark token block
-    # also matched print media, panels would print as near-black slabs with
-    # the title lost in them. The palette swap answers screens only.
-    css = (render.WEB_DIR / "app.css").read_text()
-    dark = [q for q in re.findall(r"@media[^{]+", css)
-            if "prefers-color-scheme: dark" in q]
-    assert dark, "dark scheme block missing"
-    for query in dark:
-        assert "screen" in query, f"dark palette not screen-scoped: {query.strip()!r}"
+def test_print_temporarily_uses_light_dakit_palette():
+    theme = render.asset_response("theme.js")["body"]
+    assert 'addEventListener("beforeprint", () => { document.documentElement.dataset.theme = "light"; }' in theme
+    assert 'addEventListener("afterprint", apply)' in theme
+
+
+def test_dakit_font_asset_is_served_as_binary():
+    import base64
+
+    response = render.asset_response("dakit/fonts/inter-var.woff2")
+    assert response["statusCode"] == 200
+    assert response["headers"]["content-type"] == "font/woff2"
+    assert response["isBase64Encoded"] is True
+    assert base64.b64decode(response["body"]).startswith(b"wOF2")
 
 
 def _booking_page(questions=(), require_agenda=False):
@@ -130,14 +123,14 @@ def test_long_question_gets_a_textarea_with_a_counter():
     # tail stays visible, so long prompts must give room to review.
     html = _booking_page([{"id": "goal", "label": "What would you like to focus on?",
                            "required": True, "max_length": 500}])
-    assert ('<textarea id="q-goal" data-question="goal" rows="3" '
+    assert ('<textarea class="dk-textarea" id="q-goal" data-question="goal" rows="3" '
             'maxlength="500" required '
             'aria-describedby="err-q-goal"></textarea>') in html
     assert '<span class="char-count" aria-live="polite"></span>' in html
     # Required reads the same on every control: the red star sits on the
     # label, hidden from assistive tech that already knows `required`. The
     # space before it may be a plain or non-breaking one.
-    label = html.split('<label for="q-goal">')[1].split("</label>")[0]
+    label = html.split('<label class="dk-label" for="q-goal">')[1].split("</label>")[0]
     assert ('<span class="req" aria-hidden="true"> *</span>' in label
             or '<span class="req" aria-hidden="true">&nbsp;*</span>' in label)
 
@@ -145,9 +138,9 @@ def test_long_question_gets_a_textarea_with_a_counter():
 def test_short_question_stays_a_single_line_input_without_counter():
     html = _booking_page([{"id": "ref", "label": "Referral code",
                            "required": False, "max_length": 60}])
-    assert ('<input id="q-ref" data-question="ref" maxlength="60" '
+    assert ('<input class="dk-input" id="q-ref" data-question="ref" maxlength="60" '
             'aria-describedby="err-q-ref">') in html
-    field = html.split('<label for="q-ref">')[1].split("</div>")[0]
+    field = html.split('<label class="dk-label" for="q-ref">')[1].split("</div>")[0]
     assert "char-count" not in field
     assert "req" not in field
 
@@ -162,9 +155,9 @@ def test_details_fields_carry_the_server_caps():
     # Every details field points at its own error slot, notes included —
     # a verdict announced only by role=alert still needs the association
     # for screen readers that list a field's description on focus.
-    assert '<textarea id="f-notes" rows="3" maxlength="2000" aria-describedby="err-notes">' in html
+    assert '<textarea class="dk-textarea" id="f-notes" rows="3" maxlength="2000" aria-describedby="err-notes">' in html
     assert ('<span class="char-count" aria-live="polite"></span>'
-            '<span class="error" id="err-notes"') in html
+            '<span class="error dk-field-error" id="err-notes"') in html
 
 
 def test_agenda_gated_type_marks_the_notes_field_required():
@@ -173,7 +166,7 @@ def test_agenda_gated_type_marks_the_notes_field_required():
     # the star and the required attribute, so client validation stops the
     # submit exactly where the questions' own required answers stop.
     html = _booking_page(require_agenda=True)
-    label = html.split('<label for="f-notes">')[1].split("</label>")[0]
+    label = html.split('<label class="dk-label" for="f-notes">')[1].split("</label>")[0]
     assert ('<span class="req" aria-hidden="true"> *</span>' in label
             or '<span class="req" aria-hidden="true">&nbsp;*</span>' in label)
     assert 'id="f-notes" rows="3" maxlength="2000" required aria-describedby="err-notes">' in html
@@ -181,7 +174,7 @@ def test_agenda_gated_type_marks_the_notes_field_required():
 
 def test_agenda_stays_optional_where_the_type_does_not_gate():
     html = _booking_page()
-    assert '<label for="f-notes">Purpose / agenda</label>' in html
+    assert '<label class="dk-label" for="f-notes">Purpose / agenda</label>' in html
     assert 'id="f-notes" rows="3" maxlength="2000" aria-describedby="err-notes">' in html
 
 
@@ -203,7 +196,7 @@ def test_picking_a_fresh_slot_retires_the_taken_verdict():
     # confirm" error describes the previous submission, not the fresh one.
     assert 'includes("just taken")' in pick
     assert 'startsWith("Could not confirm")' in pick
-    assert 'setStatus("", "Time picked — confirm your details below.")' in pick
+    assert 'setStatus("", "Confirm your details below.")' in pick
     assert 'setStatus("error"' not in pick
 
 
@@ -223,7 +216,7 @@ def test_confirming_without_a_pick_never_reaches_the_server():
     assert "No open times left in ${monthName}" in guard
     # the verdict reuses the banner's exact sentence — one shared string,
     # so the two can never drift into two different problems
-    assert guard.count("No time is picked yet — your details are kept. ${ask}") == 1
+    assert guard.count("No time is picked yet. Your details are saved here. ${ask}") == 1
     assert 'verdict.textContent = say;' in guard
     # the guard sits before the payload build: a start-less submit never
     # reaches the fetch
@@ -249,9 +242,9 @@ def test_taken_slot_verdict_promises_only_what_remains():
     assert 0 < taken.find('const ask = fresh', fresh_at)
     assert "Pick a new time below." in taken
     assert "No open times left in ${monthName}" in taken
-    assert "try the next month" in taken
+    assert "Try the next month" in taken
     # both banners speak the one sentence; neither owns a private wording
-    assert taken.count("That time was just taken — your details are kept. ${ask}") == 2
+    assert taken.count("That time was just taken. Your details are saved here. ${ask}") == 2
     # with no slot to hand focus to, the verdict stays the keyboard anchor
     assert "else verdict.focus({ preventScroll: true });" in taken
 

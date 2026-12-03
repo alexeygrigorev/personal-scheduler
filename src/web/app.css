@@ -1,1450 +1,473 @@
-/* personal-scheduler design system — "paper operations register".
- * One schema for every page (landing, booking, manage, receipt, notice,
- * admin): warm paper, deep green-black ink, a single signal green, IBM Plex
- * Sans for prose and Plex Mono for anything the machine reads back (times,
- * dates, references). Structure comes from hairline rules, not soft
- * shadows; every corner is square; exactly one hard offset shadow marks the
- * page's paper object (the booking ticket, a dialog, the receipt). */
+/* Scheduler layouts and states specific to picking a date or time.
+   Shared controls, surfaces, typography and theme come from dakit. */
 
-@font-face {
-  font-family: "IBM Plex Sans";
-  src: url("/assets/fonts/IBMPlexSans-VF.woff2") format("woff2");
-  font-weight: 100 700;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "IBM Plex Mono";
-  src: url("/assets/fonts/IBMPlexMono-Regular.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "IBM Plex Mono";
-  src: url("/assets/fonts/IBMPlexMono-Medium.woff2") format("woff2");
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-}
-
-:root {
-  /* The page ships both palettes and lets the OS pick; the lamplight values
-   * live in the dark-scheme section at the foot of this file. */
-  color-scheme: light dark;
-
-  /* paper & ink */
-  --bg: #eeede6;
-  --paper: #eeede6;
-  --surface: #faf9f4;
-  --ink: #202820;
-  --ink-soft: #38483b;
-  --muted: #536354;
-  --faint: #6b7587;
-  /* rules */
-  --line: #c4cabf;
-  --line-strong: #879688;
-  --hover-border: #627a69;
-  /* one accent */
-  --accent: #0b6745;
-  --accent-strong: #074e33;
-  --accent-hi: #0b6745;
-  --accent-soft: #e1e9dd;
-  --accent-soft-2: #d5e1d3;
-  --accent-border: #aac3ae;
-  /* Filled controls (primary buttons, picked day/time/duration) keep one
-   * fixed green body in both schemes: their paper-white labels need this
-   * exact value for 4.5:1, and a brand fill reads on any canvas. */
-  --accent-fill: #0b6745;
-  --accent-fill-strong: #074e33;
-  /* status hues (status only) */
-  --ok: #0b6745;
-  --ok-soft: #e1e9dd;
-  --ok-border: #aac3ae;
-  --danger: #9c4b20;
-  --danger-strong: #7d3c19;
-  --danger-soft: #f1e4d7;
-  --danger-border: #cda37f;
-  --warn: #9c4b20;
-  --warn-soft: #f1e4d7;
-  --warn-border: #cda37f;
-  --focus: #0b6745;
-  --focus-halo: rgba(11, 103, 69, 0.14);
-  /* rail (the admin console's dark register spine) */
-  --rail: #211c14;
-  --rail-ink: #ece7da;
-  --rail-muted: #b7ae9d;
-  --rail-line: rgba(236, 231, 218, 0.18);
-  --rail-hover: rgba(236, 231, 218, 0.07);
-  --rail-active: rgba(236, 231, 218, 0.1);
-  --rail-accent: #60b98a;
-  /* tints & effects — the washes that light ink casts on paper */
-  --wash: rgba(32, 40, 32, 0.04);
-  --wash-soft: rgba(32, 40, 32, 0.025);
-  --wash-faint: rgba(32, 40, 32, 0.015);
-  --code-bg: rgba(32, 40, 32, 0.06);
-  --selection: #cfe1d1;
-  --backdrop: rgba(18, 28, 19, 0.53);
-  --header-glass: rgba(238, 237, 230, 0.92);
-  --shimmer-a: rgba(32, 40, 32, 0.07);
-  --shimmer-b: rgba(32, 40, 32, 0.02);
-  /* the one hard shadow: a plate of ink under the page's paper object */
-  --shadow-card: none;
-  --shadow-pop: 4px 4px 0 #202820;
-  --dialog-shadow: 4px 4px 0 #202820;
-
-  /* shape — the register has no curves; dots and radios keep theirs */
-  --r-card: 0px;
-  --r-ctrl: 0px;
-  --r-chip: 0px;
-
-  /* the duotone wash behind the top of every page is gone; paper is paper */
-  --page-wash: var(--paper);
-
-  /* type scale */
-  --fs-h1: clamp(1.625rem, 1.35rem + 1.2vw, 2rem);
-  --fs-h2: 1.0625rem;
-  --fs-body: 1rem;
-  --fs-secondary: 0.875rem;
-  --fs-caption: 0.75rem;
-  --sans: "IBM Plex Sans", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2338483b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-}
-
-* { box-sizing: border-box; }
-
-[hidden] { display: none !important; }
-
-html {
-  background: var(--page-wash);
+.wrap {
+  width: min(100%, var(--dk-size-content-max));
+  margin-inline: auto;
+  padding-inline: var(--dk-space-6);
 }
 
 body {
-  margin: 0;
-  color: var(--ink);
-  font: 14.5px/1.5 var(--sans);
-  -webkit-font-smoothing: antialiased;
+  min-height: 100dvh;
   display: flex;
-  min-height: 100vh;
   flex-direction: column;
 }
 
-::selection { background: var(--selection); }
-
-/* ---------- shell ---------- */
-
-.wrap { width: 100%; max-width: 72rem; margin: 0 auto; padding: 0 1.25rem; }
-
-.site-head {
-  position: sticky; top: 0; z-index: 30;
-  background: var(--paper);
-  border-bottom: 1px solid var(--line-strong);
-}
-.site-head .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; min-height: 3.75rem; padding-top: 0.625rem; padding-bottom: 0.625rem; }
-.brand { display: inline-flex; align-items: center; gap: 0.625rem; text-decoration: none; color: var(--ink); min-height: 2.5rem; }
-.brand-mark {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 1.75rem; height: 1.75rem; border-radius: 0;
-  background: var(--ink);
-  color: var(--paper); font-weight: 600; font-size: 0.75rem; letter-spacing: 0.02em;
-  font-family: var(--mono);
-}
-.brand-mark svg { width: 0.9375rem; height: 0.9375rem; }
-.brand-name { font-weight: 600; letter-spacing: -0.01em; }
-.site-head-side { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; color: var(--muted); font-size: var(--fs-secondary); }
-.site-head-side a { display: inline-flex; align-items: center; min-height: 2.5rem; padding: 0 0.25rem; white-space: nowrap; }
-
-/* Anchored targets stop below the sticky site head instead of hiding under it. */
-[id] { scroll-margin-top: 4.25rem; }
-
 main.wrap {
   flex: 1;
-  padding-top: 2.25rem;
-  padding-bottom: 3.5rem;
+  padding-block: var(--dk-gap-section) var(--dk-space-8);
+}
+
+h1, h2, p { margin: 0; overflow-wrap: anywhere; }
+p:empty, .error:empty, .hint:empty, .char-count:empty, .saved-note:empty { display: none; }
+[hidden] { display: none !important; }
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+input, textarea, select { font: inherit; }
+a.dk-button { text-decoration: none; }
+.dk-button svg, .brand svg { flex: none; }
+.skip:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.skip:focus {
+  position: fixed;
+  z-index: 20;
+  top: var(--dk-space-2);
+  left: var(--dk-space-2);
+  padding: var(--dk-space-2) var(--dk-space-3);
+  background: var(--dk-bg-surface);
+}
+
+.site-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--dk-bg-surface);
+  border-bottom: 1px solid var(--dk-border-default);
+}
+
+.site-head .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--dk-space-2);
+  padding-block: var(--dk-space-2);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  min-height: var(--dk-size-touch);
+  color: var(--dk-text-heading);
+  font-weight: var(--dk-weight-bold);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.brand-mark, .avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--dk-size-control-md);
+  height: var(--dk-size-control-md);
+  border-radius: var(--dk-radius-md);
+  background: var(--dk-bg-muted);
+  color: var(--dk-text-heading);
 }
 
 .site-foot {
-  border-top: 1px solid var(--line);
-  padding: 1.125rem 0 1.375rem;
-  color: var(--muted);
-  font-size: var(--fs-caption);
-  font-family: var(--mono);
-}
-.site-foot .wrap { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-
-h1 { font-size: var(--fs-h1); line-height: 1.15; margin: 0 0 0.5rem; font-weight: 600; letter-spacing: -0.03em; text-wrap: balance; }
-h2 { font-size: var(--fs-h2); line-height: 1.35; margin: 0 0 0.375rem; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
-p { margin: 0.5rem 0; }
-a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
-a:hover { color: var(--accent-strong); }
-
-/* Event titles, host names, and emails are typed input, and one long token
- * bleeds past its card and under the neighbor instead of scrolling the page.
- * anywhere, not break-word: break-word leaves min-content widths — and with
- * them the card, grid, and table track sizes — inflated. Fixed copy never
- * reaches the threshold, so it never breaks mid-word. */
-h1, h2,
-.hero .intro, .card .desc, .info-desc, .info-panel .host-name,
-.page-intro .sub, .manage-sub, .manage-answers .q,
-.summary-card .sum-line, .centerpiece p, .next-booking-row,
-table.admin td { overflow-wrap: anywhere; }
-button, input, select, textarea { font: inherit; color: inherit; }
-strong { font-weight: 600; }
-code { font-family: var(--mono); font-size: 0.92em; background: var(--code-bg); padding: 1px 5px; border-radius: 0; }
-
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-
-.skip { position: absolute; left: -999px; }
-.skip:focus {
-  left: 0.75rem; top: 0.75rem; z-index: 50;
-  background: var(--surface); color: var(--ink);
-  padding: 0.625rem 1rem; border-radius: 0;
-  border: 1px solid var(--accent); box-shadow: var(--dialog-shadow);
+  padding-block: var(--dk-gap-block);
+  border-top: 1px solid var(--dk-border-default);
+  color: var(--dk-text-muted);
+  font-size: var(--dk-text-sm);
 }
 
-/* Small uppercase mono label — the register's section voice. */
-.micro-label {
-  display: block; font-family: var(--mono); font-size: 0.6875rem; font-weight: 500;
-  letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+body.admin .site-head { display: none; }
+
+.hero {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dk-gap-control);
+  margin-bottom: var(--dk-gap-section);
 }
 
-/* ---------- buttons ---------- */
+.hero .intro, .info-desc { color: var(--dk-text-muted); }
+.hero .avatar { width: var(--dk-size-touch); height: var(--dk-size-touch); }
 
-.btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
-  border: 1px solid transparent; border-radius: 0;
-  background: var(--accent-fill);
-  color: #faf9f4;
-  padding: 0.5625rem 1.125rem; min-height: 2.5rem;
-  font-weight: 500; font-size: var(--fs-secondary); line-height: 1.2;
-  cursor: pointer; text-decoration: none;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
-}
-.btn:hover {
-  background: var(--accent-fill-strong);
-  color: #faf9f4;
-}
-.btn:active { background: var(--ink); border-color: var(--ink); }
-.btn[disabled] { opacity: 0.5; cursor: wait; }
-
-.btn.secondary {
-  background: transparent; color: var(--ink);
-  border-color: var(--line-strong);
-}
-.btn.secondary:hover {
-  background: var(--wash); border-color: var(--hover-border); color: var(--ink);
+.cards, .booking-grid {
+  display: grid;
+  gap: var(--dk-gap-section);
 }
 
-.btn.danger {
-  background: transparent; color: var(--danger); border-color: var(--danger-border);
-}
-.btn.danger:hover {
-  background: var(--danger-soft); border-color: var(--danger); color: var(--danger-strong);
-}
-/* Armed state of a two-step destructive confirm: filled, and stays filled
- * without hover so the pending danger is visible wherever the pointer is. */
-.btn.danger.armed,
-.btn.danger.armed:hover,
-.btn.danger.armed:focus-visible {
-  background: var(--danger); border-color: var(--danger); color: #faf9f4;
-}
-/* The manage page's confirmation row only exists once the cancel is armed,
- * so its commit button is filled danger from the start. */
-.btn.danger.confirm {
-  background: var(--danger); border-color: var(--danger); color: #faf9f4;
-}
-.btn.danger.confirm:hover {
-  background: var(--danger-strong); border-color: var(--danger-strong); color: #faf9f4;
-}
-
-.btn.ghost {
-  background: transparent; color: var(--accent); border-color: transparent;
-}
-.btn.ghost:hover { background: var(--accent-soft); color: var(--accent-strong); }
-.btn.sm { min-height: 2rem; padding: 0.25rem 0.75rem; font-size: var(--fs-caption); }
-
-/* ---------- landing ---------- */
-
-/* Short content on a tall viewport: center the hero + cards between header
- * and footer instead of stranding them at the top of dead space. */
-main.landing {
-  display: flex; flex-direction: column; justify-content: center;
-  padding-top: 2rem; padding-bottom: 3rem;
-}
-
-.hero { display: flex; align-items: center; gap: 1.25rem; margin: 1.5rem 0 2.25rem; }
-.avatar {
-  display: inline-flex; align-items: center; justify-content: center; flex: none;
-  width: 4rem; height: 4rem; border-radius: 0;
-  background: var(--ink);
-  color: var(--paper); font-weight: 600; font-size: 1.25rem;
-  font-family: var(--mono);
-  border: 1px solid var(--ink);
-}
-.hero h1 { margin-bottom: 0.25rem; }
-.hero .intro { color: var(--muted); font-size: 1rem; max-width: 42rem; margin: 0; text-wrap: pretty; }
-
-.cards {
-  display: grid; gap: 0;
-  /* auto-fit: a short row of cards keeps its tracks and holds the middle of
-   * the page instead of left-packing beside a half-page of dead space. */
-  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
-  justify-items: center;
-  border-top: 1px solid var(--line-strong);
-}
-.cards .card { width: 100%; max-width: none; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line-strong); }
 .card {
-  display: flex; flex-direction: column; gap: 0.375rem;
-  background: transparent; border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line-strong);
-  padding: 1.25rem; box-shadow: none;
-  transition: background-color 160ms ease;
-}
-.card:hover { background: var(--wash-soft); }
-.card .card-icon {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 2.25rem; height: 2.25rem; border-radius: 0;
-  border: 1px solid var(--line-strong);
-  background: transparent;
-  color: var(--accent);
-  margin-bottom: 0.625rem;
-}
-.card h2 { margin: 0; font-size: 1rem; }
-.card .desc { color: var(--muted); font-size: var(--fs-secondary); margin: 0.25rem 0 0.75rem; flex: 1; }
-.meta-chip {
-  display: inline-flex; align-items: center; gap: 0.375rem;
-  color: var(--ink);
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 0; padding: 0.1875rem 0.5625rem;
-  font-family: var(--mono);
-  font-size: var(--fs-caption); font-weight: 500;
-  /* A stretched pill reads like a disabled input; hug the content. */
-  align-self: flex-start;
-  /* A narrow cell must bend the column, not the pill: without this a
-   * squeezed "30 min" chip folds its unit onto a second line. */
-  white-space: nowrap;
-}
-.meta-chip svg { color: var(--muted); }
-/* A cell of several pills (admin Duration column): the row wraps between
- * chips, never inside one, and chips hug each other without separators. */
-.duration-chips { display: flex; flex-wrap: wrap; gap: 0.25rem 0.375rem; }
-.card .btn { margin-top: 1rem; align-self: stretch; }
-.card .btn::after { content: "→"; line-height: 1; transition: transform 140ms ease; }
-.card .btn:hover::after { transform: translateX(3px); }
-
-.empty-state {
-  border: 0; border-top: 1px solid var(--line); border-radius: 0;
-  background: transparent; color: var(--muted);
-  padding: 2.5rem 1.5rem; text-align: center; max-width: 34rem;
-  /* Centered in its column (the landing's "nothing bookable" box) and safe
-   * against long unbroken tokens in failure copy at 320px. */
-  margin-inline: auto;
-}
-.empty-state p { overflow-wrap: anywhere; }
-/* Failure variant (admin section load): solid and full-width like the cards
- * around it, so the state reads as "something broke" rather than the page
- * running out of content. */
-.empty-state.error {
-  border-color: var(--line-strong);
-  max-width: none;
-}
-.empty-state.error p { color: var(--ink); font-weight: 600; }
-
-/* ---------- booking layout ---------- */
-
-.page-intro { margin-bottom: 1.75rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--line-strong); }
-.page-intro .sub {
-  color: var(--muted); margin: 0.375rem 0 0; text-wrap: pretty;
-  font-family: var(--mono); font-size: var(--fs-secondary);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dk-space-2);
 }
 
-.booking-grid { display: grid; gap: 1.25rem; grid-template-columns: 1fr; align-items: start; }
-@media (min-width: 60rem) {
-  .booking-grid { grid-template-columns: 17rem minmax(0, 1fr) 20rem; }
-  /* The action panel follows the visitor while they scan days and times. */
-  .details-panel { position: sticky; top: 5.25rem; }
-}
+.card .desc { color: var(--dk-text-muted); flex: 1; }
+.card .meta-chip, .duration-chips, .time-data, .ref-chip { font-family: var(--dk-font-mono); }
+.card .btn { margin-top: var(--dk-space-2); }
 
-.panel {
-  background: var(--surface); border: 1px solid var(--line);
-  border-radius: 0; padding: 1.25rem; box-shadow: none;
-}
-
-.info-panel .host-row { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.875rem; }
-.info-panel .host-row .avatar {
-  width: 2.5rem; height: 2.5rem; font-size: 0.875rem;
-}
-.info-panel .host-name { font-weight: 600; line-height: 1.3; }
-.info-panel .host-tag { color: var(--muted); font-size: var(--fs-caption); font-family: var(--mono); letter-spacing: 0.06em; text-transform: uppercase; }
-.info-desc { color: var(--muted); font-size: var(--fs-secondary); margin: 0 0 1rem; }
-.info-meta { display: flex; flex-direction: column; gap: 0.5rem; font-size: var(--fs-secondary); color: var(--ink-soft); }
-.info-meta .row { display: flex; align-items: center; gap: 0.5rem; }
-.info-meta svg { flex: none; color: var(--muted); }
-/* The duration control is a second section of the info panel, not another
- * fact in the list; the rule keeps the two from reading as one block. */
-.info-panel fieldset { border-top: 1px solid var(--line); padding-top: 1.125rem; margin: 1.125rem 0 0; }
-
-fieldset { border: 0; margin: 0 0 1rem; padding: 0; }
-legend { padding: 0; font-weight: 500; font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.5rem; }
-
-/* segmented duration control */
-.segmented { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.segmented label {
-  position: relative; cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center;
-  min-height: 2.5rem; padding: 0.5rem 0.875rem;
-  border: 1px solid var(--line-strong); border-radius: 0;
-  background: transparent; font-weight: 500; font-size: var(--fs-secondary);
-  font-variant-numeric: tabular-nums;
-  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
-}
-.segmented label:hover { border-color: var(--hover-border); background: var(--wash); }
-.segmented input {
-  position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer;
-}
+.page-intro { margin-bottom: var(--dk-gap-section); }
+.booking-grid > * { min-width: 0; }
+.info-panel:has(> .info-desc:empty):not(:has(fieldset)) { display: none; }
+.info-panel fieldset { margin-top: var(--dk-gap-control); }
+.info-panel legend { margin-bottom: var(--dk-space-2); font-weight: var(--dk-weight-bold); }
 .segmented label:has(input:checked) {
-  background: var(--accent-fill);
-  border-color: var(--accent-fill); color: #faf9f4;
-}
-.segmented label:has(input:checked):hover { background: var(--accent-fill-strong); }
-.segmented label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-
-/* toolbar above the calendar */
-.toolbar { display: flex; flex-wrap: wrap; gap: 0.625rem; align-items: flex-end; margin-bottom: 0.875rem; }
-.toolbar .grow {
-  display: flex; flex-direction: column; gap: 0.3125rem;
-  flex: 1 1 12rem; min-width: 10rem;
-  font-family: var(--mono); font-size: var(--fs-caption); font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+  border-color: var(--dk-border-default);
+  background: var(--dk-tabs-selected);
+  color: var(--dk-tabs-selected-text);
+  font-weight: var(--dk-weight-bold);
 }
 
-select, input, textarea {
-  background: var(--surface); border: 1px solid var(--line-strong);
-  border-radius: 0; padding: 0.5rem 0.75rem; min-height: 2.5rem;
-  width: 100%; color: var(--ink);
-  font-size: 1rem;
-  transition: border-color 120ms ease;
+.segmented input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
 }
-select { appearance: none; padding-right: 2.125rem; background-image: var(--select-chevron); background-repeat: no-repeat; background-position: right 0.75rem center; cursor: pointer; }
-select:hover, input:hover, textarea:hover { border-color: var(--hover-border); }
-select:focus, input:focus, textarea:focus {
-  outline: 2px solid var(--focus); outline-offset: 0;
-  border-color: var(--focus);
-}
-textarea { width: 100%; resize: vertical; }
 
-/* Timezone combobox: the upgraded picker. The native select stays in the
- * DOM (the no-JS answer and the value store); the search field and its
- * popover ride on the shared control styles above — same border, ring,
- * and type as every input, in both schemes, straight from the tokens. */
+.segmented label:has(input:focus-visible) {
+  outline: 2px solid var(--dk-focus-ring);
+  outline-offset: -2px;
+}
+
+.calendar-panel .toolbar { align-items: end; margin-bottom: var(--dk-gap-block); }
+.toolbar .grow { flex: 1 1 var(--dk-size-menu); min-width: 0; margin: 0; }
+.toolbar .grow > :is(select, .tz-combo) { margin-top: var(--dk-space-1); }
 .tz-combo { position: relative; display: block; }
-/* The label's caption size fits its own text, not a field a visitor types
- * in — below 16px iOS zooms the whole page on focus. The field reads at
- * body size while the popover rows follow the label's caption scale. */
-.tz-input { padding-right: 2.5rem; font-size: var(--fs-body); }
+.tz-input { padding-right: var(--dk-space-8); font-size: var(--dk-text-lg); }
 .tz-caret {
-  position: absolute; right: 0.6875rem; top: 50%; translate: 0 -50%;
-  display: grid; place-items: center; pointer-events: none; color: var(--faint);
-  transition: transform 120ms ease;
+  position: absolute;
+  right: var(--dk-space-3);
+  top: 50%;
+  translate: 0 -50%;
+  pointer-events: none;
+  color: var(--dk-text-muted);
 }
-.tz-input[aria-expanded="true"] + .tz-caret { transform: rotate(180deg); }
+
+.tz-input[aria-expanded="true"] + .tz-caret { rotate: 180deg; }
 .tz-list {
-  position: absolute; z-index: 30; inset-inline: 0; top: calc(100% + 0.375rem);
-  margin: 0; padding: 0.25rem; list-style: none;
-  background: var(--surface); border: 1px solid var(--line-strong);
-  border-radius: var(--r-ctrl); box-shadow: var(--shadow-pop);
-  max-height: 17.5rem; overflow-y: auto;
+  position: absolute;
+  z-index: 4;
+  inset-inline: 0;
+  top: calc(100% + var(--dk-space-1));
+  max-height: var(--dk-size-panel);
+  overflow: auto;
+  margin: 0;
+  padding: var(--dk-space-1);
+  border: 1px solid var(--dk-border-default);
+  border-radius: var(--dk-radius-md);
+  background: var(--dk-bg-raised);
+  list-style: none;
 }
+
 .tz-row {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 0.75rem; padding: 0.5rem 0.625rem; min-height: 2.75rem;
-  border-radius: 0; cursor: pointer; color: var(--ink);
-  font-size: var(--fs-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dk-space-2);
+  min-height: var(--dk-size-touch);
+  padding-inline: var(--dk-space-2);
+  border-radius: var(--dk-radius-sm);
+  cursor: pointer;
 }
-/* break-word, not anywhere: names like America/Los_Angeles carry no
- * spaces, so anywhere shredded them mid-word at 320; break-word only
- * splits when the whole name truly cannot fit on its own line. And the
- * row is a flex container, whose items never shrink below min-content
- * unless told to — without min-width the name box pinned the row wide
- * and offsets like Rio_Gallegos's rode clean out of the list. */
-.tz-zone { min-width: 0; overflow-wrap: break-word; }
-.tz-off { flex: none; color: var(--muted); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
-.tz-row:hover, .tz-row.is-active { background: var(--accent-soft); }
-.tz-row[aria-selected="true"] { color: var(--accent-strong); font-weight: 500; }
-.tz-row[aria-selected="true"] .tz-off { color: var(--accent-strong); }
-.tz-more, .tz-empty {
-  padding: 0.5625rem 0.625rem; color: var(--muted); font-size: var(--fs-caption);
-}
+
+.tz-zone { min-width: 0; overflow-wrap: anywhere; }
+.tz-off { flex: none; font-family: var(--dk-font-mono); font-size: var(--dk-text-sm); }
+.tz-row:hover, .tz-row.is-active { background: var(--dk-bg-hover); }
+.tz-row[aria-selected="true"] { background: var(--dk-accent-soft); color: var(--dk-accent-default); }
+.tz-more, .tz-empty { padding: var(--dk-space-2); color: var(--dk-text-muted); }
 
 .month-nav {
-  display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; flex-wrap: wrap;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dk-space-2);
+  margin-bottom: var(--dk-gap-block);
 }
-.month-nav .month-label {
-  font-family: var(--mono); font-weight: 500; font-size: 0.9375rem; white-space: nowrap;
-  min-width: 9.5rem; text-align: center;
-}
-.icon-btn {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 2.5rem; height: 2.5rem; flex: none;
-  border: 1px solid var(--line-strong); border-radius: 0;
-  background: transparent; color: var(--ink-soft); cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
-}
-.icon-btn:hover { background: var(--wash); border-color: var(--hover-border); color: var(--ink); }
-.icon-btn:active { background: var(--accent-soft); border-color: var(--accent); }
-/* A disabled month arrow must read as dead, not as an enabled control that
- * ignores clicks: muted ink, no hover or press shift. */
-.icon-btn[disabled] { color: var(--faint); background: transparent; border-color: var(--line); cursor: default; }
-.icon-btn[disabled]:hover { background: transparent; border-color: var(--line); }
-.icon-btn[disabled]:active { background: transparent; border-color: var(--line); }
-.month-nav .btn { margin-left: auto; }
 
-/* calendar: a ruled sheet, cells bordered in both directions */
-/* minmax(0, 1fr), not bare 1fr: a plain track's floor is the content's
- * min-content, and once the chips pinned their own width that floor (7 ×
- * 2.75rem + gaps) overflowed every panel sharing the booking grid at phone
- * widths instead of just shrinking. */
-.day-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; border-top: 1px solid var(--line); }
+.month-label {
+  min-width: var(--dk-size-menu);
+  flex: 1;
+  text-align: center;
+  font-weight: var(--dk-weight-bold);
+}
+
+.day-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-block-start: 1px solid var(--dk-border-default);
+  font-family: var(--dk-font-mono);
+}
+
 .day-grid .dow {
-  display: flex; align-items: center; justify-content: center;
-  color: var(--muted); font-family: var(--mono); font-size: 0.625rem; font-weight: 500;
-  text-transform: uppercase; letter-spacing: 0.08em;
-  padding: 0.375rem 0;
-  border-bottom: 1px solid var(--line-strong);
-  background: var(--wash-soft);
+  padding-block: var(--dk-space-2);
+  color: var(--dk-text-muted);
+  font-size: var(--dk-text-sm);
+  text-align: center;
 }
+
 .day-grid button, .day-grid .pad {
-  border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
-  background: transparent; color: var(--faint);
-  min-height: 2.625rem; padding: 0; line-height: 1;
-  font-size: var(--fs-secondary); font-variant-numeric: tabular-nums;
-  font-family: var(--mono);
+  min-height: var(--dk-size-touch);
+  border: 1px solid transparent;
+  border-radius: var(--dk-radius-md);
 }
-.day-grid > button {
-  width: 100%;
-  height: auto;
-  min-height: 2.625rem;
-  align-self: stretch;
-  justify-self: stretch;
+
+.day-grid button {
   position: relative;
+  padding: 0;
+  background: transparent;
+  color: var(--dk-text-primary);
+  font: inherit;
 }
-.day-grid .pad { pointer-events: none; border-bottom-color: var(--line); }
+
+.day-grid button:disabled { color: var(--dk-text-muted); cursor: default; }
+.day-grid button[aria-pressed]:hover { background: var(--dk-bg-hover); }
+.day-grid button[aria-pressed] { font-weight: var(--dk-weight-bold); }
+.day-grid button[aria-pressed]::after {
+  content: "";
+  position: absolute;
+  bottom: var(--dk-space-1);
+  left: 50%;
+  width: var(--dk-space-1);
+  height: var(--dk-space-1);
+  translate: -50% 0;
+  border-radius: var(--dk-radius-full);
+  background: currentColor;
+}
+
+.day-grid button.today { border-color: var(--dk-border-default); }
+.day-grid button[aria-pressed="true"], .times button[aria-pressed="true"] {
+  border-color: var(--dk-border-default);
+  background: var(--dk-accent-soft);
+  color: var(--dk-accent-default);
+}
+
 .day-grid .empty-cell {
   grid-column: 1 / -1;
-  display: flex; align-items: center; justify-content: center;
-  min-height: 5rem; padding: 1rem;
-  border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
-  color: var(--muted); font-size: var(--fs-secondary);
-  background: transparent;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dk-gap-control);
+  min-height: var(--dk-size-touch);
+  padding: var(--dk-gap-block);
+  color: var(--dk-text-muted);
+  font-family: var(--dk-font-sans);
+  text-align: center;
 }
-/* A failed availability load offers its recovery action under the explanation. */
-.day-grid .empty-cell.with-action { flex-direction: column; gap: 0.75rem; }
-.day-grid button[disabled] { cursor: default; color: var(--faint); }
-/* Bookable days: ink number over a small green availability dot. */
-.day-grid button[aria-pressed] {
-  color: var(--ink); font-weight: 500; cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-.day-grid button[aria-pressed]::after {
-  content: ""; position: absolute; left: 50%; bottom: 0.3125rem; translate: -50% 0;
-  width: 0.25rem; height: 0.25rem; border-radius: 50%;
-  background: var(--accent);
-}
-.day-grid button[aria-pressed]:hover {
-  background: var(--accent-soft); color: var(--accent-strong);
-}
-.day-grid button[aria-pressed="true"] {
-  background: var(--ink);
-  border-color: var(--ink); color: var(--paper);
-}
-.day-grid button[aria-pressed="true"]::after { background: var(--rail-accent); }
-.day-grid button[aria-pressed="true"]:hover { background: var(--ink); color: var(--paper); }
-/* Today is a ring around the number, never a dot: a dot in the accent color
- * mimics the availability affordance and invites clicks on dead cells. The
- * ring stays neutral on non-bookable days and follows the selection styles
- * on bookable ones. */
-/* --line-strong, not --faint: a non-text indicator needs 3:1 against the
- * surface (WCAG 1.4.11). */
-.day-grid button.today { box-shadow: inset 0 0 0 1.5px var(--line-strong); }
-.day-grid button.today[aria-pressed] { box-shadow: inset 0 0 0 1.5px var(--accent); }
-.day-grid button.today[aria-pressed="true"],
-.day-grid button.today[aria-pressed="true"]:hover {
-  box-shadow: inset 0 0 0 1.5px rgba(250, 249, 244, 0.9);
-}
-
-/* times: square mono chips in a wrapped grid */
-.times { list-style: none; margin: 0.875rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
-@media (min-width: 48rem) { .times { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.times button {
-  width: 100%; min-height: 2.5rem; padding: 0.5rem 0.375rem;
-  border: 1px solid var(--line-strong); border-radius: 0;
-  background: transparent; color: var(--ink);
-  font-family: var(--mono);
-  font-weight: 400; font-size: var(--fs-secondary); font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
-}
-.times button:hover { background: var(--wash); border-color: var(--hover-border); }
-.times button:active { background: var(--accent-soft); }
-/* The taken-slot retry parks focus on the first fresh slot; a click-borne
- * focus() never matches :focus-visible, so this landing needs its own ring
- * or the scroll leaves keyboard users stranded mid-page with no anchor. */
-.times button.focus-hint:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
-.times button[aria-pressed="true"] {
-  background: var(--accent-fill);
-  border-color: var(--accent-fill); color: #faf9f4;
-}
-.times button[aria-pressed="true"]:hover { background: var(--accent-fill-strong); color: #faf9f4; }
 
 .times-head {
-  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 0.75rem;
-  margin-top: 1.125rem; padding-top: 1rem; border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--dk-space-2);
+  margin-block: var(--dk-gap-block) var(--dk-space-2);
 }
-.times-head h2 { margin: 0; }
-.times-head .hint { color: var(--muted); font-size: var(--fs-caption); font-family: var(--mono); }
-/* A taken slot's verdict sits in the times head: the head is the scroll
- * target after the 409 reload, while the status banner above the day grid
- * never survives the scroll. Boxed like .status.error, a row below the
- * heading. */
-.times-verdict {
-  flex-basis: 100%; margin: 0.25rem 0 0;
-  padding: 0.5rem 0.75rem; border-radius: 0;
-  background: var(--danger-soft); border: 1px solid var(--danger-border);
-  color: var(--danger-strong); font-size: var(--fs-secondary); font-weight: 500;
-}
-/* Only ever focused programmatically (the no-fresh-slot fallback), like
- * .status. A landing nobody can see is no landing at all: the ring wears the
- * banner's own ink so it reads as part of the alarm, not browser chrome. */
-.times-verdict:focus, .times-verdict:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-/* The details panel opens with the same heading language, but as its first
- * row the separator and offset would double the panel's own padding. */
-.details-panel-inner .details-head { margin-top: 0; padding-top: 0; border-top: 0; }
 
-/* inline status: quiet while neutral, boxed once it has something to say */
-.status { display: flex; align-items: flex-start; gap: 0.5rem;
-  border: 1px solid transparent; border-radius: 0;
-  background: transparent; color: var(--muted);
-  padding: 0.125rem 0; margin: 0 0 0.875rem;
-  font-size: var(--fs-secondary);
-  min-height: 1.5rem;
-}
-/* Only ever focused programmatically (outcome scroll), never tabbed to. The
- * ring wears the banner's own ink, like the verdict's, so the landing is
- * visible without reading as browser chrome. */
-.status:focus, .status:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.status svg { flex: none; margin-top: 0.125rem; color: var(--faint); display: none; }
-.status:not(.error):not(.ok) .s-info { display: block; }
-.status.error, .status.ok { padding: 0.625rem 0.875rem; min-height: 2.5rem; }
-.status.error { border-color: var(--danger-border); border-left-width: 3px; background: var(--danger-soft); color: var(--danger-strong); }
-.status.error .s-error { display: block; color: var(--danger); }
-.status.ok { border-color: var(--ok-border); border-left-width: 3px; background: var(--ok-soft); color: var(--ok); }
-.status.ok .s-ok { display: block; color: var(--ok); }
-
-/* skeleton loading: an ink wash breathing, not a spinning gradient */
-.skeleton-row {
-  height: 2.5rem; border-radius: 0;
-  background: linear-gradient(100deg, var(--shimmer-a) 40%, var(--shimmer-b) 50%, var(--shimmer-a) 60%);
-  background-size: 200% 100%;
-  animation: shimmer 1.4s ease infinite;
-}
-@keyframes shimmer { to { background-position: -200% 0; } }
-
-/* Admin sections show skeleton bars while a section fetches. */
-.tab-loading { display: grid; gap: 0.5rem; }
-
-.empty-state .btn { margin-top: 0.875rem; }
-
-/* details column — the page's one paper object: the booking ticket.
- * It carries the register's single hard offset shadow, and its summary
- * stub is torn off the form along a dashed perforation. */
-.details-panel .panel {
-  border-color: var(--line-strong);
-  box-shadow: var(--dialog-shadow);
-}
-.details-panel .placeholder {
-  display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
-  text-align: center; color: var(--muted); font-size: var(--fs-secondary);
-  padding: 2rem 1rem;
-}
-.details-panel .placeholder svg { color: var(--faint); }
-.details-panel .placeholder > svg {
-  width: 2.25rem; height: 2.25rem; padding: 1rem; box-sizing: content-box;
-  color: var(--muted); background: var(--wash-soft);
-  border: 1px solid var(--line); border-radius: 0; margin-bottom: 0.375rem;
-}
-.details-panel .placeholder .info-meta { align-items: center; margin-top: 0.5rem; }
-.summary-card {
-  border: 0; border-bottom: 1.5px dashed var(--line-strong);
-  background: transparent;
-  border-radius: 0; padding: 0 0 1rem; margin: 0 0 1rem;
-  font-weight: 500; font-size: var(--fs-secondary); color: var(--ink);
-  display: block;
-}
-.summary-card::before {
-  content: "Your booking";
-  display: block; font-family: var(--mono); font-size: 0.6875rem; font-weight: 500;
-  letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
-  margin-bottom: 0.5rem;
-}
-.summary-card svg { display: none; }
-.summary-card .sum-line { display: block; }
-.summary-card .sum-line.strong { font-weight: 500; font-size: 1rem; color: var(--ink); font-family: var(--mono); }
-.summary-card .sum-line + .sum-line { margin-top: 0.25rem; font-weight: 400; }
-/* The range and the duration each travel as one unit: plain text let a
-   phone line break "30 min" between the number and its unit. Their joins
-   are no-break spaces, so the card's anywhere rule only emergency-breaks
-   them when they alone outgrow the card — never sideways. The zone keeps
-   normal wrapping and breaks at its own slashes: anywhere would split
-   "Europe/Berlin" after any letter. */
-.summary-card .sum-zone { overflow-wrap: normal; }
-/* The offset rides inside the zone as its own no-wrap unit: a phone line
-   otherwise breaks after "UTC-" and strands "07:00)" at the next head. */
-.summary-card .sum-off { white-space: nowrap; }
-/* The stub speaks mono once a slot is on it: date, range, and duration are
- * machine facts, and the register sets machine facts in Plex Mono. */
-.summary-card .sum-when, .summary-card .sum-dur { font-family: var(--mono); font-size: var(--fs-secondary); }
-
-.field { margin: 0 0 1rem; }
-.field label { display: block; font-weight: 500; font-size: var(--fs-secondary); color: var(--ink-soft); margin-bottom: 0.375rem; }
-.field .error { color: var(--danger); font-size: var(--fs-caption); font-weight: 500; min-height: 1.1em; display: block; margin-top: 0.25rem; }
-.char-count { display: block; text-align: right; color: var(--muted); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; font-family: var(--mono); margin-top: 0.25rem; }
-.char-count:empty { display: none; }
-.char-count.warn { color: var(--warn); font-weight: 500; }
-input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--danger); }
-input[aria-invalid="true"]:focus, textarea[aria-invalid="true"]:focus {
-  outline-color: var(--danger); border-color: var(--danger);
-}
-.form-note { color: var(--muted); font-size: var(--fs-caption); margin: 0.75rem 0 1rem; }
-.form-actions { display: flex; flex-wrap: wrap; gap: 0.625rem; align-items: center; }
-
-/* Single-choice questions: one verdict line, roomy radio rows. */
-.choice-field .q-label { display: block; font-weight: 500; font-size: var(--fs-secondary); color: var(--ink-soft); margin-bottom: 0.375rem; }
-.req { color: var(--danger); font-weight: 700; }
-.choice-field .choice {
-  display: flex; align-items: center; gap: 0.5rem;
-  font-weight: 400; font-size: var(--fs-body);
-  min-height: 2.5rem; margin-bottom: 0;
-  padding: 0.25rem 0;
-}
-/* A native dark-scheme radio paints its unchecked state as a solid grey
-   disc — on the dark canvas every option reads as pre-selected. Draw the
-   chrome from tokens instead: a hollow ring at rest in both schemes, the
-   theme-invariant accent fill once picked. */
-.choice-field .choice input {
-  width: 1.0625rem; height: 1.0625rem; flex: none; margin: 0;
-  /* The global input floor (min-height + padding) shapes text fields;
-     once appearance is none it shapes this control instead. */
-  min-height: 0; padding: 0;
-  appearance: none;
-  border: 1.5px solid var(--line-strong); border-radius: 50%;
-  background: var(--surface);
-}
-.choice-field .choice input:checked {
-  border-color: var(--accent-fill);
-  background: radial-gradient(circle, var(--accent-fill) 0 40%, transparent 45%);
-}
-/* Focus reads at row scale, like the duration segmented control — a ring
-   hugging the 17px circle alone is easy to lose. */
-.choice-field .choice:has(input:focus-visible) {
-  outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 0;
-}
-.choice-field .choice:has(input:focus-visible) input:focus-visible { outline: none; }
-/* Global inputs are width:100%; shave the indent margin off or the input
-   pokes past the card edge and clips its own focus ring. */
-.choice-field .other-input { display: none; width: calc(100% - 1.6875rem); margin: 0.125rem 0 0.25rem 1.6875rem; max-width: 22rem; }
-/* The Other field exists only while Other is the picked answer; revealed
-   up front it reads as a mystery required input and invites stale text. */
-.choice-field.other-open .other-input { display: block; }
-/* One failing choice group wears one verdict: the question turns and the
-   error span speaks — not a red outline on every radio in the group. */
-.choice-field[aria-invalid="true"] .q-label { color: var(--danger-strong); }
-
-/* ---------- manage ---------- */
-
-.narrow { max-width: 40rem; margin: 0 auto; }
-.manage-panel h1 { margin-bottom: 0.25rem; }
-.manage-head { display: flex; align-items: center; gap: 0.625rem 0.875rem; flex-wrap: wrap; }
-.manage-head .badge { flex: none; }
-.manage-sub { color: var(--muted); margin: 0 0 1.125rem; }
-.manage-summary { display: flex; flex-direction: column; margin-bottom: 1.125rem; }
-.manage-summary .row-line {
-  display: flex; align-items: baseline; gap: 0.75rem;
-  padding: 0.5625rem 0; border-bottom: 1px solid var(--line);
-}
-.manage-summary .row-line:last-child { border-bottom: 0; }
-.manage-summary .label { color: var(--muted); font-size: var(--fs-caption); font-family: var(--mono); letter-spacing: 0.06em; text-transform: uppercase; flex: none; width: 6rem; }
-/* A full rem off the calendar button above: 0.25rem left the section
-   heading riding that button's heels and reading as part of it. */
-.manage-answers { margin: 1rem 0 1.125rem; }
-.manage-answers h2 { font-size: var(--fs-body); margin-bottom: 0.25rem; }
-.manage-answers .answer { padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
-.manage-answers .answer:last-child { border-bottom: 0; }
-.manage-answers .answer .q { display: block; color: var(--muted); font-size: var(--fs-secondary); }
-.manage-answers .answer .a { display: block; overflow-wrap: anywhere; }
-
-/* Admin questions editor: card per question inside the type's row. */
-.q-editor { margin: 0.5rem 0 0.75rem; }
-.q-editor .q-card { border: 1px solid var(--line); border-radius: 0; padding: 0.75rem; margin-bottom: 0.5rem; background: var(--paper); }
-.q-editor .q-card-head { display: flex; flex-wrap: wrap; gap: 0.625rem; align-items: center; }
-/* One head row: number chip, label, answer type, Required. A select grown to
-   the full card width reads as broken grammar, and three stacked rows bury
-   each question behind a screenful of chrome. */
-.q-index { flex: none; min-width: 2rem; padding: 0.125rem 0.375rem; border: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--muted); font-family: var(--mono); font-size: var(--fs-caption); font-weight: 500; text-align: center; }
-.q-editor .q-card-head > input { flex: 1 1 14rem; min-width: 11rem; }
-.q-editor .q-card-head > select { flex: 0 1 11.5rem; min-width: 9.5rem; }
-.q-editor .q-card-head > .q-check { flex: none; margin-left: auto; white-space: nowrap; }
-/* Wrapped onto its own row the auto margin strands Required at the right
-   edge; stacked, it belongs at the left with the rest of the controls. */
-@media (max-width: 40rem) { .q-editor .q-card-head > .q-check { margin-left: 0; } }
-.q-editor .q-choices { margin-top: 0.625rem; display: flex; flex-direction: column; gap: 0.375rem; }
-.q-editor .q-choices textarea { font-family: inherit; }
-.q-editor .q-card-tail { display: flex; flex-wrap: wrap; gap: 0.625rem; align-items: center; justify-content: space-between; margin-top: 0.625rem; }
-.q-editor .q-card-moves { display: flex; gap: 0.375rem; }
-/* Remove repeats on every card beside the reorder arrows; a column of
-   solid danger buttons over-alarms a calm panel. A red-ink ghost keeps
-   the destructive step findable and only fills on approach. */
-.q-editor .q-card-moves .btn.danger {
-  color: var(--danger); background: transparent; border-color: var(--line);
-}
-.q-editor .q-card-moves .btn.danger:hover {
-  background: var(--danger-soft); border-color: var(--danger);
-}
-/* A failing question card speaks on itself: the verdict sits under the
- * card's fields and the flagged input wears the danger border, so the
- * positional server error never has to do this job. */
-.q-editor .q-error { display: block; margin-top: 0.5rem; color: var(--danger-strong); font-size: var(--fs-secondary); }
-.q-editor input[aria-invalid="true"], .q-editor textarea[aria-invalid="true"] { border-color: var(--danger); }
-/* The 44px control floor lives on the label, not the glyph: the global
- * input min-height otherwise stretches the square to 44px tall and the
- * caption text baseline-aligns to its bottom edge — chips read stacked. */
-.q-check { display: inline-flex; align-items: center; gap: 0.375rem; min-height: 2.75rem; font-size: var(--fs-secondary); font-weight: 500; }
-.q-check input { width: 1.0625rem; height: 1.0625rem; min-height: 0; accent-color: var(--accent-fill); }
-/* Same token-drawn chrome as the booking radios: the native dark scheme's
-   grey-disc unchecked state reads as pre-selected there and here. The
-   number input beside them keeps its text-field styling untouched. */
-.q-check input[type="radio"], .q-check input[type="checkbox"] {
+.times-head h2, .times-head .hint { margin: 0; }
+.times {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--dk-space-2);
+  list-style: none;
   margin: 0;
-  /* Same global-floor exemption as the booking radios. */
-  min-height: 0; padding: 0;
-  appearance: none;
-  border: 1.5px solid var(--line-strong);
-  background: var(--surface);
+  padding: 0;
 }
-.q-check input[type="radio"] { border-radius: 50%; }
-.q-check input[type="radio"]:checked {
-  border-color: var(--accent-fill);
-  background: radial-gradient(circle, var(--accent-fill) 0 40%, transparent 45%);
-}
-.q-check input[type="checkbox"] { border-radius: 0; }
-.q-check input[type="checkbox"]:checked {
-  border-color: var(--accent-fill);
-  background: var(--accent-fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5 7 12l5.5-8' fill='none' stroke='%23faf9f4' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/0.75rem no-repeat;
-}
-.q-check input[type="number"] { width: 5.5rem; height: auto; min-height: 2.75rem; padding: 0.45rem 0.625rem; }
-/* Type details editor: the two length modes read as one grouped choice —
-   radio rows stacked, the mode's own controls indented beneath it. The
-   [hidden] guards matter because the display rules below would otherwise
-   out-rank the UA's [hidden] { display:none } and keep swapped-out controls
-   on screen. */
-/* The row may wrap on a phone, but only between the words and the
-   measure: .dur-fixed travels as one unit, so the break never orphans the
-   dash or strands "minutes" under the input. */
-.q-editor .dur-row { display: flex; flex-wrap: wrap; align-items: center; min-height: 2.75rem; margin-bottom: 0.5rem; }
-.q-editor .dur-fixed { display: inline-flex; align-items: center; gap: 0.375rem; white-space: nowrap; }
-/* Wrapped on a phone, the unit hangs under the words, not under the radio —
-   the same 1.5rem indent the length options use. The break only happens
-   below ~26rem (measured: one line at 430 viewport, wrapped at 390), where
-   the row is always on two lines, so the indent never loosens a kept line. */
-@media (max-width: 26rem) { .q-editor .dur-fixed { margin-left: 1.5rem; } }
-.q-editor .dur-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.125rem; margin: 0.25rem 0 0 1.5rem; }
-/* Each chip is a label inside the .field, so the block-heading rule
-   (.field label) outranks .q-check: the chip redrew as a block, fusing the
-   box with its word and dragging a stray heading margin under every chip. */
-.q-editor .dur-opts .q-check { display: inline-flex; margin-bottom: 0; }
-.q-editor .dur-row[hidden], .q-editor .dur-opts[hidden] { display: none; }
-/* The panel carries no id, so the shared [id] scroll-margin never reaches
-   it; without its own, tabbing or scrolling to the editor parks its
-   heading under the sticky head. */
-.q-editor { scroll-margin-top: 4.75rem; }
-/* Invisible vertical padding plus the shared 2.5rem floor grow the touch
- * target to the same 40px bar the rest of the UI meets, without shifting
- * the row's baseline; horizontal padding would spill past the viewport edge
- * when the long URL fills the last line. Secondary size and hard breaks: a
- * meeting URL is reference data, not display copy. */
-.manage-summary .join-link,
-.centerpiece .join-link {
-  display: inline-flex; align-items: center; min-height: 2.5rem;
-  padding: 0.5625rem 0; margin: -0.5625rem 0;
-  font-size: var(--fs-secondary); overflow-wrap: anywhere;
-}
-.hint { color: var(--muted); font-size: var(--fs-caption); display: block; margin-top: 0.25rem; }
-/* The reschedule preview turns into a live warning while the picked start is past. */
-.hint.warn { color: var(--danger); font-weight: 500; }
-.ref-chip {
-  display: inline-block; font-family: var(--mono); font-size: var(--fs-secondary);
-  background: var(--paper); border: 1px solid var(--line); border-radius: 0;
-  padding: 0.0625rem 0.5rem;
-}
-.action-card { margin-top: 1.25rem; }
-.action-card h2 { display: flex; align-items: center; gap: 0.5rem; }
-.action-card h2 svg { color: var(--muted); }
-.action-card.danger-card h2 svg { color: var(--danger); }
-.note {
-  display: flex; gap: 0.5rem; align-items: flex-start;
-  color: var(--muted); font-size: var(--fs-caption);
-  background: var(--paper); border: 1px solid var(--line); border-left: 3px solid var(--line-strong);
-  border-radius: 0; padding: 0.625rem 0.75rem; margin: 0 0 1rem;
-}
-.note svg { flex: none; margin-top: 0.0625rem; color: var(--faint); }
 
-/* ---------- receipts & notices ---------- */
-
-/* Single-card pages (receipts, notices) sit in the vertical middle of the
- * viewport. margin:auto, not justify-content, so over-tall content scrolls
- * from the top instead of clipping its head. */
-main.centered { display: flex; flex-direction: column; padding-top: 1.25rem; }
-main.centered .centerpiece { margin: auto; }
-
-/* The receipt is the archive copy: the register's other paper object, with
- * the same plate of ink under it as the booking ticket. */
-.centerpiece { max-width: 30rem; text-align: center; border: 1px solid var(--line-strong); box-shadow: var(--dialog-shadow); padding: 2rem 1.75rem; background: var(--surface); }
-/* The status stamp lands with a small spring; the global reduced-motion rule
- * collapses this to nothing for visitors who opt out of motion. */
-@keyframes orb-in { from { transform: scale(0.55); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-.centerpiece .status-orb {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 3.5rem; height: 3.5rem; border-radius: 0; margin-bottom: 1.25rem;
-  animation: orb-in 340ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+.times button { width: 100%; font-family: var(--dk-font-mono); }
+.times button.focus-hint:focus { outline: 2px solid var(--dk-border-strong); outline-offset: 2px; }
+.times-verdict {
+  grid-column: 1 / -1;
+  padding: var(--dk-space-2) var(--dk-space-3);
+  border-radius: var(--dk-radius-md);
+  color: var(--dk-warning-text);
+  background: var(--dk-warning-bg);
 }
-.centerpiece .status-orb.ok { background: var(--ok-soft); border: 1px solid var(--ok-border); color: var(--ok); }
-.centerpiece .status-orb.pending { background: var(--warn-soft); border: 1px solid var(--warn-border); color: var(--warn); }
-/* The pending receipt promises the page "rechecks every few seconds"; the
- * stamp keeps breathing so the wait reads as work in progress, not a frozen
- * page. Reduced motion caps every animation at one silent run, and print
- * turns them off entirely. */
-@keyframes orb-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
-.centerpiece .status-orb.pending {
-  animation: orb-in 340ms cubic-bezier(0.34, 1.56, 0.64, 1) both,
-             orb-breathe 2.4s ease-in-out 700ms infinite;
+
+.status {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: var(--dk-space-2);
+  margin-block: var(--dk-gap-block);
 }
-.centerpiece .status-orb.failed { background: var(--danger-soft); border: 1px solid var(--danger-border); color: var(--danger); }
-.centerpiece p { color: var(--muted); text-wrap: pretty; }
-.centerpiece .detail-line { color: var(--ink); font-weight: 500; text-wrap: balance; font-family: var(--mono); font-size: var(--fs-secondary); }
-.centerpiece .what-line { font-size: var(--fs-h2); font-family: var(--sans); font-weight: 600; }
-/* The "with NAME" glue lives in the markup (a no-break space): a nowrap span
- * ignores overflow-wrap entirely, so a host name longer than the sheet would
- * overflow instead of wrapping. `anywhere` stays as the single-word emergency
- * break (a glued first word plus a very long surname token). */
+
+.status:has(.status-text:empty) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.status svg { display: none; flex: none; }
+.status:not(.error):not(.ok) .s-info, .status.error .s-error, .status.ok .s-ok { display: block; }
+.status-text { overflow-wrap: anywhere; }
+.skeleton-row { min-height: var(--dk-size-control-md); }
+.day-grid .skeleton-row { min-height: var(--dk-size-touch); }
+.times-verdict:focus, .status:focus { outline: 2px solid var(--dk-border-strong); outline-offset: 2px; }
+.details-head { margin: 0 0 var(--dk-space-2); }
+.details-head[id] { scroll-margin-block-start: calc(var(--dk-size-touch) + var(--dk-gap-section)); }
+.summary-card { margin-bottom: var(--dk-gap-block); }
+.summary-card .sum-line { display: block; overflow-wrap: anywhere; }
+.summary-card .sum-line + .sum-line { margin-top: var(--dk-space-1); }
+.summary-card :is(.sum-when, .sum-dur, .sum-off) { font-family: var(--dk-font-mono); }
+.summary-card .sum-off { white-space: nowrap; }
+
+.field { margin-bottom: var(--dk-gap-block); }
+.hint, .char-count { display: block; margin-top: var(--dk-space-1); color: var(--dk-text-muted); font-size: var(--dk-text-sm); }
+.char-count { text-align: right; font-family: var(--dk-font-mono); }
+.char-count.warn, .hint.warn, .req { color: var(--dk-danger-text); }
+.choice-field .choice { display: flex; justify-content: flex-start; min-height: var(--dk-size-touch); }
+.choice-field .other-input { display: none; }
+.choice-field.other-open .other-input { display: block; }
+:is(input, textarea, select)[aria-invalid="true"] { border-color: var(--dk-border-strong); }
+.form-actions { margin-top: var(--dk-space-2); }
+
+.narrow, .centerpiece, .login-gate {
+  width: min(100%, var(--dk-size-measure));
+  margin-inline: auto;
+}
+
+.centerpiece, .login-gate { max-width: var(--dk-size-panel); }
+.centerpiece { display: grid; gap: var(--dk-gap-control); }
+.login-gate { justify-items: start; align-items: flex-start; }
+
+.manage-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--dk-space-2); }
+.manage-sub { color: var(--dk-text-muted); margin-top: var(--dk-space-1); }
+.manage-summary { margin-block: var(--dk-gap-block); }
+.manage-summary .row-line, .manage-answers .answer {
+  display: grid;
+  gap: var(--dk-space-1);
+  padding-block: var(--dk-space-2);
+  border-bottom: 1px solid var(--dk-border-default);
+  overflow-wrap: anywhere;
+}
+
+.manage-summary .row-line:last-child, .manage-answers .answer:last-child { border-bottom: 0; }
+.manage-summary .label, .manage-answers .q {
+  color: var(--dk-text-muted);
+  font-size: var(--dk-text-sm);
+}
+
+.manage-summary .row-line:nth-child(2) > :last-child, .centerpiece .detail-line { font-family: var(--dk-font-mono); }
 .centerpiece .what-host { overflow-wrap: anywhere; }
-.centerpiece .what-duration { color: var(--muted); font-weight: 400; font-size: var(--fs-body); }
-/* "Joining:" is a prose lead-in; the URL is reference data, so the line
- * reads at prose weight and the secondary-size link stays the payload. */
-.centerpiece .join-line { font-weight: 400; font-family: var(--sans); }
-.centerpiece .form-actions { justify-content: center; margin-top: 1.5rem; }
+.centerpiece :is(.what-line, .join-line) { font-family: var(--dk-font-sans); }
+.manage-answers { margin-top: var(--dk-gap-block); }
+.action-card { margin-top: var(--dk-gap-section); }
+.action-card h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  margin-bottom: var(--dk-gap-block);
+}
 
-/* ---------- admin: the rail shell ---------- */
+.join-link, .cell-break, .whoami, .conn-line { overflow-wrap: anywhere; min-width: 0; }
 
-/* The console is its own chrome: the rail carries identity and navigation,
- * so the public header and footer would double the frame. */
-body.admin .site-head, body.admin .site-foot { display: none; }
+.admin-header { align-items: center; }
+.admin-account { color: var(--dk-text-muted); font-size: var(--dk-text-sm); }
+.admin-account .whoami { max-width: var(--dk-size-menu); }
+.admin-section { min-width: 0; }
+.admin-shell > .dk-tabs .dk-tab { min-height: var(--dk-size-touch); }
+.panel-head { justify-content: space-between; }
+.panel-head h2, .conn-line, .admin-form h2 { margin: 0; }
+.conn-picker .dk-select { width: min(100%, var(--dk-size-menu)); }
+.conn-picker .dk-label { margin: 0; }
+.saved-note { color: var(--dk-success-text); font-size: var(--dk-text-sm); }
+.saved-note.error { color: var(--dk-danger-text); }
+.empty-state.error { align-items: center; }
+.next-booking-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--dk-space-2) var(--dk-gap-block);
+  padding-block: var(--dk-space-2);
+  border-block-start: 1px solid var(--dk-border-default);
+}
+.next-booking-row strong { font-family: var(--dk-font-mono); }
 
-.admin-shell { flex: 1; display: grid; grid-template-columns: 13rem minmax(0, 1fr); min-height: 100vh; }
-.admin-rail {
-  position: sticky; top: 0; height: 100vh;
-  display: flex; flex-direction: column;
-  background: var(--rail);
-  color: var(--rail-ink);
-  border-right: 1px solid var(--rail-line);
-  z-index: 20;
-}
-.rail-brand {
-  display: flex; align-items: center; gap: 0.625rem;
-  padding: 1.375rem 1.25rem 1.25rem;
-  border-bottom: 1px solid var(--rail-line);
-}
-.rail-mark {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 1.75rem; height: 1.75rem; flex: none;
-  border: 1px solid var(--rail-line);
-  color: var(--rail-ink);
-}
-.rail-mark svg { width: 0.9375rem; height: 0.9375rem; }
-.rail-wordmark { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.03em; }
+.table-scroll { overflow-x: auto; }
+table.admin .col-slug { overflow-wrap: anywhere; }
+table.admin .cell-sub, table.admin .col-slug, table.admin td[data-label="When"] { font-family: var(--dk-font-mono); }
+table.admin .actions { text-align: end; }
+table.admin .actions-stack { justify-content: flex-end; }
+table.admin td .cell-sub { color: var(--dk-text-muted); font-size: var(--dk-text-sm); }
+table.admin .row-error { display: block; margin-top: var(--dk-space-1); }
 
-/* The section switcher keeps its .tabs hooks (admin.js drives aria-pressed
- * on the data-tab buttons) but reads as rail items: a green bar on the
- * active edge, washes for hover and press. */
-.tabs { display: grid; align-content: start; gap: 0; padding: 1rem 0; }
-.tabs button {
-  height: 2.75rem; display: flex; align-items: center;
-  padding: 0 1.25rem; border: 0; border-left: 4px solid transparent; border-radius: 0;
-  background: transparent; color: var(--rail-ink);
-  font-weight: 500; font-size: var(--fs-secondary); text-align: left; cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
-}
-.tabs button:hover { background: var(--rail-hover); }
-.tabs button[aria-pressed="true"] {
-  border-left-color: var(--rail-accent); background: var(--rail-active); font-weight: 600;
-}
-.tabs button:focus-visible { outline-color: var(--rail-accent); }
+.settings-card { width: min(100%, var(--dk-size-measure)); }
+.admin-form { margin-top: var(--dk-gap-block); }
+.admin-form h2:not(:first-child) { margin-top: var(--dk-gap-section); }
+.q-editor { scroll-margin-block-start: var(--dk-gap-section); }
+.q-card { margin-bottom: var(--dk-gap-control); }
+.q-card-head > .dk-input { flex: 2 1 var(--dk-size-menu); }
+.q-card-head > .dk-select { flex: 1 1 var(--dk-size-menu); }
+.q-card-head > :is(.dk-input, .dk-select) { min-width: 0; }
+.q-card-tail { justify-content: space-between; }
+.q-card .q-index { font-family: var(--dk-font-mono); color: var(--dk-text-muted); }
+.q-card .q-choices { margin-block: var(--dk-gap-block); }
+.q-check { min-height: var(--dk-size-touch); }
+.q-check :is([type="checkbox"], [type="radio"]), .choice input { accent-color: var(--dk-accent-default); }
+.q-check .dk-input { width: auto; max-width: var(--dk-size-topbar); padding-inline: var(--dk-space-2); }
+.q-editor .dur-opts { display: flex; flex-wrap: wrap; gap: var(--dk-gap-control); }
+.q-editor .dur-row { display: flex; flex-wrap: wrap; justify-content: flex-start; }
+.q-editor .dur-fixed { display: inline-flex; align-items: center; gap: var(--dk-space-2); }
+.q-editor .hint + .field { margin-top: var(--dk-gap-block); }
+.btn.danger.armed, .btn.danger.confirm { background: var(--dk-danger-bg); }
 
-.rail-foot {
-  margin-top: auto;
-  display: flex; flex-direction: column; gap: 0.25rem;
-  border-top: 1px solid var(--rail-line);
-  padding: 0.875rem 1.25rem 1rem;
+@media (min-width: 821px) {
+  .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .booking-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
+  .booking-grid .info-panel { grid-column: 1 / -1; }
+  .details-panel { position: sticky; top: calc(var(--dk-size-touch) + var(--dk-space-8)); }
+  .times { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .manage-summary .row-line { grid-template-columns: minmax(0, 1fr) minmax(0, 4fr); }
 }
-.rail-foot .whoami { color: var(--rail-muted); font-size: var(--fs-caption); overflow-wrap: anywhere; }
-.rail-foot .whoami strong { color: var(--rail-ink); font-weight: 500; }
-.rail-foot a { color: var(--rail-muted); font-size: var(--fs-caption); }
-.rail-foot a:hover { color: var(--rail-ink); }
 
-.admin-canvas { min-width: 0; padding: 0 2.5rem 4rem; }
-.topbar {
-  min-height: 5.25rem; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
-  border-bottom: 1px solid var(--line-strong);
-  margin-bottom: 1.5rem;
-}
-.topbar h1 { font-size: 1.75rem; margin: 0; }
-
-.stat-grid {
-  display: grid; gap: 0; grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
-  margin: 0 0 2rem; padding: 1.75rem 0;
-  border-bottom: 1px solid var(--line-strong);
-}
-.stat {
-  background: transparent; border: 0; border-left: 1px solid var(--line); border-radius: 0;
-  padding: 0 1.5rem; box-shadow: none;
-}
-.stat:first-child { border-left: 0; padding-left: 0; }
-.stat .stat-label { color: var(--muted); font-size: var(--fs-secondary); margin: 0 0 0.375rem; }
-.stat .stat-value { font-size: 1.625rem; font-weight: 500; line-height: 1.1; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; color: var(--ink); }
-.stat .stat-meta { color: var(--muted); font-size: var(--fs-caption); font-family: var(--mono); margin: 0.375rem 0 0; }
-
-.badge {
-  display: inline-flex; align-items: center; gap: 0.4375rem;
-  border-radius: 0; border: 1px solid var(--line);
-  background: transparent; color: var(--muted);
-  padding: 0.125rem 0.5625rem; font-size: var(--fs-caption); font-weight: 500;
-}
-.badge::before {
-  content: ""; flex: none; width: 0.4375rem; height: 0.4375rem;
-  border-radius: 50%; background: currentColor; opacity: 0.85;
-}
-.badge.ok { border-color: var(--ok-border); color: var(--ok); }
-.badge.danger { border-color: var(--danger-border); color: var(--danger); }
-.badge.warn { border-color: var(--warn-border); color: var(--warn); }
-.badge.accent { border-color: var(--accent-border); color: var(--accent-strong); }
-
-/* Tables are ruled registers, not card stacks: hairline rows, a strong rule
- * under the header, and no shell around the sheet. */
-.table-scroll { overflow-x: auto; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-table.admin { border-collapse: collapse; width: 100%; min-width: 40rem; }
-table.admin th, table.admin td { padding: 0.8125rem 1rem 0.8125rem 0; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
-table.admin th {
-  color: var(--muted); font-size: 0.71875rem; font-weight: 500;
-  text-transform: uppercase; letter-spacing: 0.06em;
-  background: transparent; border-bottom: 1px solid var(--line-strong);
-  white-space: nowrap;
-}
-table.admin td { font-size: var(--fs-secondary); color: var(--ink-soft); }
-table.admin th:last-child, table.admin td:last-child { padding-right: 0; }
-table.admin tbody tr:last-child td { border-bottom: 1px solid var(--line); }
-table.admin tbody tr { transition: background-color 120ms ease; }
-table.admin tbody tr:hover { background: var(--wash-soft); }
-table.admin .actions { text-align: right; white-space: nowrap; }
-/* The stack may wrap in table mode too, not only in the fold: the slug
- * column is unbounded (the auto-created "new-meeting-type" family is one
- * nowrap token), and one long slug outvotes the fixed 5-button stack —
- * the table's min-content outgrows the card and the scroll wrap slices
- * the last button at the edge. Buttons travel whole onto a right-hugging
- * second line instead; with room to spare this never engages. */
-.actions-stack { display: inline-flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end; }
-/* Failure note for row actions: its own line under the buttons so a long
- * message wraps inside the card instead of dragging a nowrap button past
- * the card edge. */
-table.admin td.actions .row-error { display: block; margin-top: 0.375rem; text-align: right; white-space: normal; overflow-wrap: anywhere; }
-/* Status pills, row buttons, and slugs are fixed copy: their column must keep
- * at least their word width even when a long title or invitee name squeezes
- * the row, or the pill breaks mid-letter ("Confirme / d"). */
-table.admin td .badge, table.admin td .btn, table.admin td .actions-stack { white-space: nowrap; overflow-wrap: normal; }
-table.admin td.col-slug { overflow-wrap: normal; }
-table.admin td.col-slug, table.admin td .cell-sub { font-family: var(--mono); font-size: var(--fs-secondary); }
-/* A slug is one token: mid-word it reads broken, and even normal wrapping
- * breaks at the hyphen ("deep- / dive"). Desktop table mode keeps it whole;
- * the folded layout's value column is wide enough not to need it. */
-@media (min-width: 71rem) { table.admin td.col-slug { white-space: nowrap; } }
-/* Free-copy columns keep a readable floor: a long fixed-copy cell (a wide
- * slug, an armed action stack) can starve them to one fragment a line, and
- * anywhere-wrap hides the collapse by shrinking their min-content away. The
- * floor pushes back — squeezed past it, the table grows and .table-scroll
- * scrolls instead of clipping buttons or stacking title fragments. */
-/* The table and the fold trade places at 71rem: floored columns plus a
- * full action stack need ~1060px, so below that the card fold serves every
- * row completely where the table could only scroll and slice a button. */
-@media (min-width: 71rem) {
-  table.admin td.col-title, table.admin td.col-name { overflow-wrap: normal; min-width: 12rem; }
-  /* Fixed-copy columns (chips, dates, statuses) size to their content and
-   * hand the surplus to the flexible ones: left to the auto layout, slack
-   * scatters across chip columns while the action stack gets shaved a few
-   * pixels into a false wrap. Scoped to table mode — the fold's td is
-   * display:block and must stay full-width. Their copy is fixed, so they
-   * never wrap: the td's own anywhere rule shrinks min-content to a letter
-   * and the auto layout would happily oblige it ("15:0 / 0"). */
-  table.admin th.col-fit, table.admin td.col-fit { width: 1%; white-space: nowrap; }
-  /* The When cell carries no col class — only its data-label — and its
-   * stamp-format date must never fold ("15:0 / 0"). */
-  table.admin td[data-label="When"] { white-space: nowrap; overflow-wrap: normal; }
-  /* An email is one token, not a word: inside the floored invitee cell it
-   * still breaks anywhere rather than dragging the column wide. */
-  table.admin td.col-name .cell-break { overflow-wrap: anywhere; }
-}
-table.admin td div { color: var(--muted); font-size: var(--fs-caption); }
-
-@media (max-width: 71rem) {
-  /* Tables become stacked ledger rows: label/value lines stay readable at
-   * 360px, and buttons or badges never inherit the value column's wrapping. */
-  table.admin, table.admin tbody, table.admin tr, table.admin td { display: block; width: 100%; }
-  table.admin { min-width: 0; }
+@media (max-width: 820px) {
+  .wrap { padding-inline: var(--dk-space-4); }
+  .month-label { min-width: 0; }
+  .month-nav #next-day { flex-basis: 100%; }
+  .dk-icon-button, .dk-tabs .dk-tab { min-height: var(--dk-size-touch); }
+  table.admin :is(tbody, tr, td) { display: block; }
   table.admin thead { display: none; }
-  table.admin tbody tr { padding: 0.625rem 0; border-bottom: 1px solid var(--line); }
-  table.admin tbody tr:last-child { border-bottom: 0; }
-  table.admin tbody tr:hover { background: transparent; }
-  table.admin th, table.admin td { padding: 0.3125rem 0; border-bottom: 0; }
-  table.admin td { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
-  /* Invitee cell: name and email stack in their own column so a long email
-   * uses the full row width instead of breaking mid-word next to the name. */
-  table.admin .invitee-main {
-    flex: 1; min-width: 0;
-    display: flex; flex-direction: column; align-items: flex-end; text-align: right;
-  }
-  /* The open row editor lives in a label-less td; as an ordinary flex item
-   * it shrink-wraps to its content and hangs ragged inside the row, short
-   * of the card edges the rows above and below reach. */
-  table.admin td .q-editor { flex: 1 1 100%; }
-  table.admin .cell-break { overflow-wrap: anywhere; }
+  table.admin tr { border-bottom: 1px solid var(--dk-border-default); padding-block: var(--dk-space-2); }
+  table.admin td { border: 0; padding-block: var(--dk-space-1); }
+  table.admin td[data-label] { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--dk-space-2); }
   table.admin td[data-label]::before {
     content: attr(data-label);
-    flex: none; color: var(--muted);
-    font-family: var(--mono);
-    font-size: 0.6875rem; font-weight: 500;
-    text-transform: uppercase; letter-spacing: 0.06em;
+    flex: none;
+    color: var(--dk-text-muted);
+    font-family: var(--dk-font-sans);
+    font-size: var(--dk-text-sm);
+    font-weight: var(--dk-weight-bold);
   }
-  table.admin td .badge, table.admin td .btn, table.admin td .actions-stack { white-space: nowrap; overflow-wrap: normal; }
-  table.admin .actions { white-space: normal; }
-  table.admin td.actions {
-    justify-content: flex-end;
-    margin-top: 0.375rem; padding-top: 0.625rem;
-    border-top: 1px dashed var(--line);
-  }
-  /* The stack folds like its cell: three buttons at 320px, or one armed
-     "Really disable?", would otherwise push the group past the card's
-     left edge and clip the first button mid-border. */
-  .actions-stack { gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end; }
-  table.admin td.actions { flex-wrap: wrap; }
-  table.admin td.actions .row-error { flex: 1 1 100%; margin-top: 0.25rem; }
+  table.admin .actions { text-align: start; }
+  table.admin .actions-stack { justify-content: flex-start; }
 }
-
-.admin-form { max-width: 34rem; }
-.admin-form .hint { color: var(--muted); font-size: var(--fs-caption); display: block; margin-top: 0.25rem; }
-
-.settings-card { max-width: 36rem; margin-inline: auto; }
-.next-bookings { margin-top: 0.25rem; }
-/* Signed-out /admin gate: one quiet card naming what the console does. */
-.login-gate { display: flex; flex-direction: column; align-items: flex-start; gap: 0.375rem; max-width: 34rem; margin: 3.5rem auto 0; padding: 0 0.25rem; }
-.login-gate h1 { margin: 0; }
-.login-gate .gate-sub { color: var(--muted); margin: 0; text-wrap: pretty; }
-.login-gate .btn { margin-top: 1rem; }
-/* Overview connection card: the Dapier hand-off and its live facts. */
-.calendar-connection { margin-top: 0.25rem; }
-.calendar-connection .conn-line { display: flex; align-items: center; flex-wrap: wrap; gap: 0.25rem 0.375rem; margin: 0.375rem 0 0; color: var(--muted); font-size: var(--fs-secondary); }
-.calendar-connection .conn-line strong { color: var(--ink); }
-.calendar-connection .panel-head .btn { flex: none; white-space: nowrap; }
-.calendar-connection .conn-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
-.calendar-connection .conn-picker label { font-size: var(--fs-secondary); }
-.calendar-connection .conn-picker select { min-height: 2.5rem; max-width: 24rem; }
-/* Panel header row: title left, its governing action (pause/resume) right. */
-.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 0.625rem 1rem; flex-wrap: wrap; margin-bottom: 0.375rem; }
-.panel-head h2 { margin: 0; }
-/* A head carrying a note beside its action groups the pair so both hug the
-   right edge — a bare third child would read as space-between's far end. */
-.panel-head-end { display: flex; align-items: center; gap: 0.625rem; }
-/* A verdict joins the head's action as a flex sibling: without a floor the
- * button folds its own label ("New" / "type") while the note wraps beside
- * it — the note is the part built to bend, so the button keeps its line. */
-.panel-head-end .btn { flex: none; white-space: nowrap; }
-/* An empty verdict must not hold the action off the edge: its own margin
- * plus the end group's gap would sit the button ~22px short of the card
- * edge the sibling panels reach. */
-.panel-head .saved-note:empty { display: none; }
-.next-bookings h2 { font-size: 1rem; margin: 0 0 0.375rem; }
-.next-booking-row {
-  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
-  gap: 0.125rem 1rem; padding: 0.5625rem 0;
-  border-top: 1px solid var(--line);
-  font-size: var(--fs-secondary); color: var(--muted);
-}
-.next-booking-row:first-of-type { border-top: 0; }
-.next-booking-row strong { color: var(--ink); font-variant-numeric: tabular-nums; font-family: var(--mono); font-weight: 500; }
-.next-bookings .btn { margin-top: 0.625rem; }
-.settings-card .btn { margin-top: 0.75rem; }
-
-.saved-note {
-  color: var(--ok); font-size: var(--fs-secondary); font-weight: 600;
-  margin-left: 0.75rem; opacity: 0; transition: opacity 160ms ease;
-}
-.saved-note.visible { opacity: 1; }
-/* A success note is two words and can shout; an error note is a sentence,
-   and a bold red one between rows reads as an alarm rather than a verdict. */
-.saved-note.error { color: var(--danger); font-weight: 400; }
-
-.confirm-text { color: var(--ink); font-weight: 500; font-size: var(--fs-secondary); align-self: center; }
-
-/* The details panel's column is a hand-span of card interior: Confirm and
- * Back at hug width wrap into a ragged left stack. Columned and stretched
- * they read as the panel's two full-width moves — primary, then the escape
- * hatch under it — instead of two half-width buttons that barely miss
- * sharing a row. */
-.details-panel .form-actions { flex-direction: column; align-items: stretch; }
-
-.inline-link { font-weight: 600; }
-
-/* ---------- motion preferences ---------- */
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-/* ---------- dark scheme ---------- */
-
-/* One palette per OS preference, same tokens: the same ledger by lamplight —
- * cool slate paper, the same hairlines, the same single green. Everything
- * sitting on the canvas shifts; filled controls do not — --accent-fill
- * keeps its light-theme value so its paper-white labels stay at 4.5:1. */
-/* The palette swap answers the OS theme on screen only. Paper is white no
- * matter what the OS prefers: under print media the swap must not match,
- * or panels print as near-black slabs and the title drowns in them. */
-@media only screen and (prefers-color-scheme: dark) {
-  :root {
-    --bg: #101611;
-    --paper: #101611;
-    --surface: #182019;
-    --ink: #edf2e9;
-    --ink-soft: #bac8b8;
-    --muted: #91a090;
-    --faint: #7f8d80;
-    --line: #344235;
-    --line-strong: #627563;
-    --hover-border: #8fa391;
-    --accent: #49b981;
-    --accent-strong: #70d59e;
-    --accent-hi: #49b981;
-    --accent-soft: rgba(73, 185, 129, 0.14);
-    --accent-soft-2: rgba(73, 185, 129, 0.08);
-    --accent-border: rgba(73, 185, 129, 0.45);
-    --accent-fill: #0b6745;
-    --accent-fill-strong: #074e33;
-    --ok: #49b981;
-    --ok-soft: rgba(73, 185, 129, 0.13);
-    --ok-border: rgba(73, 185, 129, 0.4);
-    --danger: #d08757;
-    --danger-strong: #e0a276;
-    --danger-soft: rgba(208, 135, 87, 0.14);
-    --danger-border: rgba(208, 135, 87, 0.45);
-    --warn: #d08757;
-    --warn-soft: rgba(208, 135, 87, 0.14);
-    --warn-border: rgba(208, 135, 87, 0.45);
-    --focus: #70d59e;
-    --focus-halo: rgba(112, 213, 158, 0.2);
-    --rail: #101611;
-    --rail-ink: #edf2e9;
-    --rail-muted: #a7b6a5;
-    --rail-line: rgba(237, 242, 233, 0.18);
-    --rail-hover: rgba(237, 242, 233, 0.07);
-    --rail-active: rgba(237, 242, 233, 0.1);
-    --rail-accent: #70d59e;
-    --wash: rgba(237, 242, 233, 0.045);
-    --wash-soft: rgba(237, 242, 233, 0.03);
-    --wash-faint: rgba(237, 242, 233, 0.02);
-    --code-bg: rgba(237, 242, 233, 0.07);
-    --selection: #2c4a38;
-    --backdrop: rgba(6, 10, 7, 0.6);
-    --header-glass: rgba(16, 22, 17, 0.92);
-    --shimmer-a: rgba(237, 242, 233, 0.08);
-    --shimmer-b: rgba(237, 242, 233, 0.02);
-    /* The ink plate deepens on dark paper; the offset shadow stays a plate. */
-    --shadow-card: none;
-    --shadow-pop: 4px 4px 0 #050805;
-    --dialog-shadow: 4px 4px 0 #050805;
-    --page-wash: var(--paper);
-    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23bac8b8' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  }
-}
-
-/* ---------- narrow screens ---------- */
-
-@media (max-width: 48rem) {
-  /* The rail folds into a sticky horizontal register bar; the sections
-   * stay one tap away without needing a drawer the console doesn't have. */
-  .admin-shell { grid-template-columns: 1fr; }
-  .admin-rail {
-    position: sticky; height: auto; flex-direction: column;
-    border-right: 0; border-bottom: 1px solid var(--rail-line);
-  }
-  .rail-brand { padding: 0.75rem 1.25rem; border-bottom: 0; }
-  .rail-wordmark { font-size: 1.0625rem; }
-  .tabs { display: flex; padding: 0; overflow-x: auto; border-top: 1px solid var(--rail-line); }
-  .tabs button {
-    flex: 1 0 auto; height: 2.75rem; padding: 0 1rem;
-    border-left: 0; border-bottom: 4px solid transparent;
-  }
-  .tabs button[aria-pressed="true"] { border-bottom-color: var(--rail-accent); }
-  .rail-foot { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 1rem; padding: 0.625rem 1.25rem; }
-  .rail-foot .whoami { max-width: 16rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .admin-canvas { padding: 0 1.125rem 3rem; }
-  .topbar { min-height: 4.25rem; }
-  .topbar h1 { font-size: 1.375rem; }
-  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem 0; padding: 1.375rem 0; }
-  .stat { padding: 0 0.875rem; }
-  .stat:nth-child(odd) { border-left: 0; padding-left: 0; }
-  .stat .stat-value { font-size: 1.25rem; }
-}
-
-@media (max-width: 30rem) {
-  /* A multi-line intro would center the avatar against the whole text block,
-   * stranding it mid-paragraph; pinned to the top it hangs off the name. */
-  .hero { margin-top: 0.25rem; gap: 1rem; align-items: flex-start; }
-  .avatar { width: 3.25rem; height: 3.25rem; font-size: 1rem; }
-  .month-nav .btn { margin-left: 0; width: 100%; }
-  .times { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .site-head .wrap { min-height: 3.25rem; }
-  main.wrap { padding-top: 1.5rem; }
-  /* Header: the identity moves to its own row instead of squeezing the brand. */
-  .site-head .wrap { padding-top: 0.5rem; padding-bottom: 0.625rem; }
-  .site-head-side { flex-basis: 100%; justify-content: space-between; }
-  .site-head-side .whoami { max-width: 16rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* The ticket stub and the form trade the panel's narrow width: below here
-   * the perforation runs across instead of down. */
-  .summary-card { border-bottom: 0; border-top: 0; }
-}
-
-/* ---------- touch ---------- */
-
-/* A touch pointer never hovers, but a tap emulates one — and the emulated
- * :hover then sticks to the tapped control. Button washes and the day/time
- * washes would read as a phantom pre-selection until the next tap lands
- * elsewhere. Touch + pen pointers get the resting styles back;
- * (hover: hover) pointers keep every effect above. Selected and armed
- * states keep their filled looks: their own rules outrank these. Every
- * restore restates the base rule's own paint — the accent fill tokens
- * included — so prefers-color-scheme: dark inherits it unchanged. */
-@media (hover: none) {
-  .btn:hover {
-    background: var(--accent-fill);
-  }
-  .card .btn:hover::after { transform: none; }
-  .btn.secondary:hover { background: transparent; border-color: var(--line-strong); }
-  .btn.danger:hover { background: transparent; border-color: var(--danger-border); color: var(--danger); }
-  .btn.ghost:hover { background: transparent; color: var(--accent); }
-  .card:hover { background: transparent; }
-  .segmented label:hover { border-color: var(--line-strong); background: transparent; }
-  .segmented label:has(input:checked):hover { background: var(--accent-fill); }
-  .icon-btn:hover { background: transparent; border-color: var(--line-strong); }
-  .icon-btn[disabled]:hover { background: transparent; border-color: var(--line); }
-  .day-grid button[aria-pressed]:hover {
-    background: transparent; color: var(--ink);
-  }
-  .day-grid button.today[aria-pressed]:hover { box-shadow: inset 0 0 0 1.5px var(--accent); }
-  .day-grid button[aria-pressed="true"]:hover {
-    background: var(--ink); color: var(--paper);
-  }
-  .times button:hover { background: transparent; border-color: var(--line-strong); }
-  .times button[aria-pressed="true"]:hover {
-    background: var(--accent-fill); border-color: var(--accent-fill); color: #faf9f4;
-  }
-  select:hover, input:hover, textarea:hover { border-color: var(--line-strong); }
-  .tabs button:hover { background: transparent; }
-  table.admin tbody tr:hover { background: transparent; }
-  .q-editor .q-card-moves .btn.danger:hover { background: transparent; border-color: var(--line); }
-}
-
-/* ---------- print ---------- */
-
-/* The receipt family is the page people print or save as PDF: the sheet
- * keeps the record — status badge, reference, when, joining — and drops
- * every screen affordance. Sticky header, footer, wash, shadows, action
- * rows, buttons, live status/instruction boxes, and the console's rail and
- * section switcher are screen-only. */
 @media print {
-  html { background: #fff; }
-  /* min-height:100vh plus the flex column manufactures a blank trailing
-   * page on paper; the sheet needs neither. */
-  body { display: block; min-height: 0; color: #000; }
-  .site-head, .site-foot, .skip,
-  .form-actions, .action-card, .btn, .status,
-  .admin-rail,
-  .topbar { display: none !important; }
-  /* The console's section switcher is screen chrome, and its pressed-tab
-     highlight prints as a meaningless colored word on paper. */
-  .tabs { display: none !important; }
+  body { min-height: 0; }
+  .admin-shell > .dk-tabs, .admin-header, .site-head, .site-foot, .skip, .action-card, .form-actions, .btn, .status { display: none !important; }
   main.wrap { padding: 0; }
-  a { color: inherit; }
-  .panel, .centerpiece { box-shadow: none; break-inside: avoid; }
-  .centerpiece .status-orb {
-    animation: none;
-    -webkit-print-color-adjust: exact; print-color-adjust: exact;
-  }
-  /* The badge's dot color is the record's verdict (green live, red canceled,
-   * amber in flight) — the one signal paper must not drop, like the stamp. */
-  .badge {
-    -webkit-print-color-adjust: exact; print-color-adjust: exact;
-  }
+  .dk-card { break-inside: avoid; }
 }
 
-/* ---------- forced colors ---------- */
-
-/* Forced-colors mode (Windows High Contrast) discards filled backgrounds
- * and box-shadows — exactly how selection reads here, so the picked day,
- * time, duration, and admin tab would all look unpressed. Carry the state
- * on the border and an inset ring, which the OS palette preserves. */
 @media (forced-colors: active) {
-  .segmented label:has(input:checked),
-  .day-grid button[aria-pressed="true"],
-  .times button[aria-pressed="true"],
-  .tabs button[aria-pressed="true"] {
-    border-color: Highlight;
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
-  /* The rail item's green edge is a border already; give it the OS accent
-     and a fill so the active section survives the palette swap. */
-  .tabs button[aria-pressed="true"] { background: SelectedItem; color: SelectedItemText; }
-  /* The today ring is a box-shadow on screen and needs the same treatment,
-   * thinner so it never reads as the selection; a picked today stays
-   * Highlight. */
-  .day-grid button.today { outline: 1px solid CanvasText; outline-offset: -2px; }
-  .day-grid button.today[aria-pressed="true"],
-  .day-grid button.today[aria-pressed="true"]:hover {
-    outline: 2px solid Highlight;
-  }
-  /* The ticket's ink plate is a shadow: carry the paper object's edge. */
-  .details-panel .panel, .centerpiece { box-shadow: none; border: 2px solid CanvasText; }
-  /* The combobox reads its two states from fills too: the keyboard row's
-   * soft background vanishes and the picked zone's accent text collapses
-   * to CanvasText. The active row gets the same inset Highlight ring as
-   * a pressed day; the picked zone gets a check mark in a reserved
-   * gutter, the one selection mark Windows High Contrast keeps honest. */
-  .tz-row { position: relative; padding-left: 1.875rem; }
-  .tz-row::before {
-    content: "";
-    position: absolute; left: 0.625rem; top: 50%; translate: 0 -50%;
-  }
-  .tz-row[aria-selected="true"]::before { content: "✓"; }
-  .tz-row.is-active {
+  .segmented label:has(input:checked), .day-grid button[aria-pressed="true"], .times button[aria-pressed="true"] {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }

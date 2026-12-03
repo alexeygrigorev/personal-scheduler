@@ -10,8 +10,7 @@
   const token = cfg.token;
 
   const statusEl = document.getElementById("manage-status");
-  // The page loads with a standing guidance sentence in this box; verdicts
-  // borrow it and hand it back when they no longer hold.
+  // Clear a stale verdict when the visitor changes the reschedule time.
   const standingNote = statusEl.querySelector(".status-text").textContent;
   // A reschedule verdict describes the start as it was submitted, so it owns
   // this box only until the visitor edits that field — a banner still saying
@@ -21,7 +20,8 @@
   let reschedVerdict = false;
   function setStatus(kind, text, owner) {
     reschedVerdict = kind === "error" && owner === "resched";
-    statusEl.className = "status" + (kind ? " " + kind : "");
+    const tone = kind === "error" ? "danger" : kind === "ok" ? "success" : "info";
+    statusEl.className = "status dk-callout dk-callout--" + tone + (kind ? " " + kind : "");
     // Failed actions announce assertively, like every other status box here.
     statusEl.setAttribute("role", kind === "error" ? "alert" : "status");
     statusEl.querySelector(".status-text").textContent = text;
@@ -61,7 +61,7 @@
     let left = 40; // ~2.5 minutes at 4s, then hand the wait back to the visitor
     const tick = async () => {
       if (left <= 0) {
-        setStatus("", "The calendar is still being updated. Refresh this page in a minute to see the outcome.");
+        setStatus("", "Calendar update pending. Refresh this page in a minute.");
         unlockPendingLocks();
         return;
       }
@@ -99,7 +99,7 @@
           || (data.error && data.error.message) || "Request failed");
       }
       if (data.status === "pending") {
-        setStatus("", "The calendar is being updated. This page will reflect the outcome — do not retry.");
+        setStatus("", "Updating the calendar. This page refreshes automatically.");
         // Hiding the armed confirm row (or any control that held focus) must
         // not dump a keyboard user back to <body>; the status sentence is
         // what to read next.
@@ -262,7 +262,7 @@
       const raw = startInput.value;
       const instant = raw ? wallToIso(raw, zone) : null;
       if (isPast(raw)) {
-        previewEl.textContent = "That start is in the past — pick a later time.";
+        previewEl.textContent = "Choose a future start time.";
         previewEl.classList.add("warn");
         startInput.setAttribute("aria-invalid", "true");
         return;
@@ -318,7 +318,7 @@
       }, {
         // The raw policy message says nothing actionable; "too soon" is what
         // it means for an invitee picking a new slot.
-        policy_violation: "That time is too soon — the booking policy needs more notice. Pick a later start.",
+        policy_violation: "Choose a later start time to meet the notice period.",
       }).then((outcome) => {
         // Same as the cancel row: an error re-enables the submit and hands
         // focus back to it — a keyboard user retries from where they were,

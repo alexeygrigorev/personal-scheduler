@@ -17,7 +17,7 @@ def test_picking_a_fresh_day_retires_the_taken_alarm():
     assert ".remove()" in pick
     assert 'includes("just taken")' in pick
     assert 'startsWith("Could not confirm")' in pick
-    assert 'setStatus("", "Day picked — now choose a time.")' in pick
+    assert 'setStatus("", "Choose a time.")' in pick
 
 
 def test_time_pick_scrolls_only_when_the_form_is_off_screen():
@@ -48,8 +48,7 @@ def test_the_taken_retry_focus_lands_visibly():
     css = (render.WEB_DIR / "app.css").read_text()
     assert ".times button.focus-hint:focus" in css
     # The two programmatic landings that used to mute the ring entirely.
-    assert ".times-verdict:focus, .times-verdict:focus-visible { outline: 2px solid currentColor" in css
-    assert ".status:focus, .status:focus-visible { outline: 2px solid currentColor" in css
+    assert ".times-verdict:focus, .status:focus { outline: 2px solid var(--dk-border-strong)" in css
     assert "outline: none; }" not in css.split(".times-verdict", 1)[1].split(".details-panel-inner", 1)[0]
 
 
@@ -216,7 +215,7 @@ def test_the_timezone_menu_stays_a_menu_at_full_depth():
     combo = js.split("function upgradeTimezonePicker(select) {", 1)[1].split(
         "\n  }\n", 1)[0]
     assert "const MAX_ROWS = 60;" in combo
-    assert "more — keep typing to narrow" in combo
+    assert "more. Keep typing to filter." in combo
     assert "No timezone matches" in combo
 
 
@@ -227,17 +226,16 @@ def test_the_timezone_popover_wears_the_shared_tokens():
     # clears the caret it now carries.
     css = (render.WEB_DIR / "app.css").read_text()
     block = css.split(".tz-list {", 1)[1].split("}", 1)[0]
-    assert "var(--surface)" in block
-    assert "var(--shadow-pop)" in block
-    assert "var(--r-ctrl)" in block
-    assert "var(--line-strong)" in block
+    assert "var(--dk-bg-raised)" in block
+    assert "var(--dk-radius-md)" in block
+    assert "var(--dk-border-default)" in block
     assert ".tz-row {" in css
     row = css.split(".tz-row {", 1)[1].split("}", 1)[0]
-    assert "min-height: 2.75rem" in row
-    assert "padding-right: 2.5rem" in css
+    assert "min-height: var(--dk-size-touch)" in row
+    assert "padding-right: var(--dk-space-8)" in css
     # a typed field never sits below the 16px iOS-zoom floor
-    assert "font-size: var(--fs-body)" in css
-    assert ".tz-row {" in css and "font-size: var(--fs-secondary)" in css
+    assert "font-size: var(--dk-text-lg)" in css
+    assert "color: var(--dk-text-muted)" in css
     assert '.tz-input[aria-expanded="true"] + .tz-caret' in css
 
 
@@ -288,7 +286,7 @@ def test_the_timezone_menu_stays_a_menu_at_full_depth():
     combo = js.split("function upgradeTimezonePicker(select) {", 1)[1].split(
         "\n  }\n", 1)[0]
     assert "const MAX_ROWS = 60;" in combo
-    assert "more — keep typing to narrow" in combo
+    assert "more. Keep typing to filter." in combo
     assert "No timezone matches" in combo
 
 
@@ -299,15 +297,14 @@ def test_the_timezone_popover_wears_the_shared_tokens():
     # clears the caret it now carries.
     css = (render.WEB_DIR / "app.css").read_text()
     block = css.split(".tz-list {", 1)[1].split("}", 1)[0]
-    assert "var(--surface)" in block
-    assert "var(--shadow-pop)" in block
-    assert "var(--r-ctrl)" in block
-    assert "var(--line-strong)" in block
+    assert "var(--dk-bg-raised)" in block
+    assert "var(--dk-radius-md)" in block
+    assert "var(--dk-border-default)" in block
     assert ".tz-row {" in css
     row = css.split(".tz-row {", 1)[1].split("}", 1)[0]
-    assert "min-height: 2.75rem" in row
-    assert "padding-right: 2.5rem" in css
+    assert "min-height: var(--dk-size-touch)" in row
+    assert "padding-right: var(--dk-space-8)" in css
     # a typed field never sits below the 16px iOS-zoom floor
-    assert "font-size: var(--fs-body)" in css
-    assert ".tz-row {" in css and "font-size: var(--fs-secondary)" in css
+    assert "font-size: var(--dk-text-lg)" in css
+    assert "color: var(--dk-text-muted)" in css
     assert '.tz-input[aria-expanded="true"] + .tz-caret' in css

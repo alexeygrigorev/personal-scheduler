@@ -55,7 +55,8 @@
   const timesHead = $("times-head");
 
   function setStatus(kind, text) {
-    statusEl.className = "status" + (kind ? " " + kind : "");
+    const tone = kind === "error" ? "danger" : kind === "ok" ? "success" : "info";
+    statusEl.className = "status dk-callout dk-callout--" + tone + (kind ? " " + kind : "");
     statusEl.setAttribute("role", kind === "error" ? "alert" : "status");
     statusEl.querySelector(".status-text").textContent = text;
   }
@@ -130,7 +131,7 @@
       Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
     for (let i = 0; i < daysInMonth; i++) {
       const block = document.createElement("span");
-      block.className = "skeleton-row";
+      block.className = "skeleton-row dk-skeleton";
       block.setAttribute("aria-hidden", "true");
       grid.appendChild(block);
     }
@@ -138,7 +139,7 @@
     list.innerHTML = "";
     for (let i = 0; i < 12; i++) {
       const block = document.createElement("li");
-      block.className = "skeleton-row";
+      block.className = "skeleton-row dk-skeleton";
       block.setAttribute("aria-hidden", "true");
       list.appendChild(block);
     }
@@ -175,7 +176,7 @@
       if (message) cell.textContent = message;
       const retryBtn = document.createElement("button");
       retryBtn.type = "button";
-      retryBtn.className = "btn secondary sm";
+      retryBtn.className = "btn secondary sm dk-button dk-button--secondary dk-button--sm";
       retryBtn.textContent = "Retry";
       retryBtn.addEventListener("click", () => {
         loadAvailability().then(focusAfterJump);
@@ -248,7 +249,7 @@
       if (seq !== loadSeq) return; // a newer load owns the grid now
       setNavLoading(false);
       $("day-grid").removeAttribute("aria-busy");
-      setStatus("error", `Could not load times — ${why(err)}.`);
+      setStatus("error", `Could not load times: ${why(err)}.`);
       renderEmptyMonth("", true); // the banner above already carries the explanation
       return;
     }
@@ -354,7 +355,7 @@
               (statusText.textContent.includes("just taken") ||
                statusText.textContent.startsWith("Could not confirm") ||
                statusText.textContent.includes("No time is picked yet"))) {
-            setStatus("", "Day picked — now choose a time.");
+            setStatus("", "Choose a time.");
           }
           renderDays(state.days);
           renderTimes(state.dayToSlots[key] || []);
@@ -427,6 +428,7 @@
       const li = document.createElement("li");
       const btn = document.createElement("button");
       btn.type = "button";
+      btn.className = "dk-button dk-button--secondary";
       btn.textContent = fmtTime(slot.start);
       btn.setAttribute("aria-pressed", slot.start === state.selectedStart ? "true" : "false");
       btn.setAttribute("aria-label", `${fmtTime(slot.start)} – ${fmtTime(slot.end)}`);
@@ -450,7 +452,7 @@
             (statusText.textContent.includes("just taken") ||
              statusText.textContent.startsWith("Could not confirm") ||
              statusText.textContent.includes("No time is picked yet"))) {
-          setStatus("", "Time picked — confirm your details below.");
+          setStatus("", "Confirm your details below.");
         }
         renderTimes(slots, { restoreFocus: true });
         updateSummary();
@@ -670,8 +672,8 @@
       const monthName = state.month.toLocaleDateString([], { month: "long", timeZone: "UTC" });
       const ask = fresh ? "Pick a time below."
         : state.days.length ? "Pick a day with open times in the calendar."
-        : `No open times left in ${monthName} — try the next month.`;
-      const say = `No time is picked yet — your details are kept. ${ask}`;
+        : `No open times left in ${monthName}. Try the next month.`;
+      const say = `No time is picked yet. Your details are saved here. ${ask}`;
       setStatus("error", say);
       let verdict = document.getElementById("times-verdict");
       if (!verdict) {
@@ -741,8 +743,8 @@
         // different problems — so the sentence is built once and spoken
         // twice, matching what the reload actually found.
         const ask = fresh ? "Pick a new time below."
-          : `No open times left in ${monthName} — try the next month.`;
-        setStatus("error", `That time was just taken — your details are kept. ${ask}`);
+          : `No open times left in ${monthName}. Try the next month.`;
+        setStatus("error", `That time was just taken. Your details are saved here. ${ask}`);
         // The scroll lands on the times list and always leaves the status
         // banner above the day grid off-screen; the verdict must also sit
         // where the visitor is now looking, right above the fresh slots.
@@ -759,7 +761,7 @@
         // moment the visitor most needs it. The head stays up; its hint
         // already says the day has no open times.
         timesHead.hidden = false;
-        verdict.textContent = `That time was just taken — your details are kept. ${ask}`;
+        verdict.textContent = `That time was just taken. Your details are saved here. ${ask}`;
         const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         timesHead.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
         // Focus stayed on Confirm, which the scroll just carried off-screen on
@@ -811,14 +813,14 @@
         throw new Error((data.error && data.error.message) || "Booking failed");
       }
       if (data.status === "pending") {
-        setStatus("", "Your request is being reconciled with the calendar. This page will update — do not book again.");
+        setStatus("", "Confirming your booking. This page will update automatically.");
         pollOperation(data.operation_id);
         return;
       }
       window.location.href = data.manage_url;
     } catch (err) {
       restoreConfirmButton();
-      setStatus("error", `Could not confirm the booking — ${why(err)}.`);
+      setStatus("error", `Could not confirm the booking: ${why(err)}.`);
       // Disabling the Confirm button threw focus to <body>, and the verdict
       // renders at the top of a long form. Manage scrolls its status box to
       // the reader on a failure; booking adds the keyboard anchor, so the
@@ -855,7 +857,7 @@
     // Giving up must not strand the visitor behind a dead "Confirming…"
     // button: resubmitting is safe (the idempotency key resolves to the same
     // operation, never a second booking).
-    setStatus("error", "Still reconciling — check your email for the confirmation, or try again.");
+    setStatus("error", "Confirmation is taking longer than usual. Check your email.");
     restoreConfirmButton();
   }
 
@@ -1090,7 +1092,7 @@
     const input = document.createElement("input");
     input.type = "text";
     input.id = "tz-input";
-    input.className = "tz-input";
+    input.className = "tz-input dk-input";
     input.setAttribute("role", "combobox");
     input.setAttribute("aria-expanded", "false");
     input.setAttribute("aria-controls", "tz-listbox");
@@ -1215,7 +1217,7 @@
         const more = document.createElement("li");
         more.className = "tz-more";
         more.setAttribute("role", "presentation");
-        more.textContent = `${rows.length - MAX_ROWS} more — keep typing to narrow`;
+        more.textContent = `${rows.length - MAX_ROWS} more. Keep typing to filter.`;
         list.append(more);
       }
       if (!rows.length) {
