@@ -133,6 +133,23 @@ def notice(title, message, *, status=400, link=None, brand_name=None):
                                             brand_name=brand_name))
 
 
+def invite_management_page(*, submitted=False, brand_name=None):
+    if submitted:
+        title = "Check your email"
+        content = "<p>If this booking is upcoming, we’ll send a link to the address used to book.</p>"
+    else:
+        title = "Cancel or reschedule"
+        content = ('<p>Get a secure link at the email address used to book.</p>'
+                   '<form method="post"><div class="form-actions dk-cluster">'
+                   '<button class="btn dk-button dk-button--primary" type="submit">'
+                   'Email me a link</button>'
+                   '</div></form>')
+    body = f'<div class="centerpiece panel dk-card"><h1>{title}</h1>{content}</div>'
+    return http.html_response(202 if submitted else 200,
+                              shell(title, body, main_class="centered",
+                                    brand_name=brand_name, admin_link=False))
+
+
 def duration_label(minutes):
     # Number and unit are glued with a non-breaking space: a wrapped label
     # must never strand "hour" or "min" alone at the start of the next line.

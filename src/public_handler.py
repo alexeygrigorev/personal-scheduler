@@ -220,7 +220,7 @@ def _ics_fold(line: str) -> str:
     return "\r\n ".join(chunks)
 
 
-def _ics_for_booking(booking: dict) -> str:
+def _ics_for_booking(booking: dict, *, invite_url: str = "") -> str:
     def stamp(value):
         return parse_iso(value).strftime("%Y%m%dT%H%M%SZ")
 
@@ -242,9 +242,11 @@ def _ics_for_booking(booking: dict) -> str:
         f"DTEND:{stamp(booking['end_iso'])}",
         _ics_fold(f"SUMMARY:{_ics_escape(title)}"),
         f"STATUS:{status}",
-        "END:VEVENT",
-        "END:VCALENDAR",
     ]
+    if status == "CONFIRMED" and invite_url:
+        lines.extend([_ics_fold(f"URL:{invite_url}"),
+                      _ics_fold(f"DESCRIPTION:Cancel or reschedule: {_ics_escape(invite_url)}")])
+    lines.extend(["END:VEVENT", "END:VCALENDAR"])
     return "\r\n".join(lines) + "\r\n"
 
 
@@ -265,7 +267,8 @@ def _manage_api(event, token, action, method):
         return http.json_response(404, {"error": {"code": "invalid_link",
                                                   "message": "This management link is invalid or expired."}})
     if method == "GET" and action == "ics":
-        return http.response(200, _ics_for_booking(booking),
+        return http.response(200, _ics_for_booking(
+            booking, invite_url=service.calendar_invite_url(booking["id"])),
                              content_type="text/calendar; charset=utf-8",
                              headers=_ics_headers(booking))
     if method == "GET" and action == "status":
@@ -359,6 +362,26 @@ def _serve_manage_page(token):
                               questions=item.get("questions", []))
 
 
+def _calendar_invite_management(event, booking_id, method, ip):
+    if method == "GET":
+        return render.invite_management_page(brand_name=_brand())
+    if method != "POST":
+        return http.response(405, "Use GET or POST.", headers={"allow": "GET, POST"})
+    # The response does not disclose whether the locator refers to a booking.
+    # Opening the calendar link never queues a message or changes the booking.
+    if not _limited(ip, "invite-management", 5, 600) \
+            and http.header(event, "sec-fetch-site") != "cross-site" \
+            and service.queue_calendar_invite_management_email(booking_id):
+        try:
+            _dapier, _provider, _email, queue = wiring.get()
+            if queue is not None:
+                queue.send({"kind": "notify"})
+        except Exception:
+            # The scheduled worker still picks up the persisted notification.
+            logging.warning("could not wake the invite notification worker")
+    return render.invite_management_page(submitted=True, brand_name=_brand())
+
+
 def _serve_receipt(operation_id):
     try:
         result = service.get_operation_status(operation_id)
@@ -393,7 +416,8 @@ def _serve_receipt_ics(operation_id):
                              status=404, link=("See bookable meetings", "/"),
                              brand_name=_brand())
     full = store.get_booking_by_reference(booking["reference"]) or {}
-    return http.response(200, _ics_for_booking({**booking, **full}),
+    invite_url = service.calendar_invite_url(full["id"]) if full else ""
+    return http.response(200, _ics_for_booking({**booking, **full}, invite_url=invite_url),
                          content_type="text/calendar; charset=utf-8",
                          headers=_ics_headers(full or booking))
 
@@ -457,6 +481,9 @@ def lambda_handler(event, _context):
                                                       "message": "Unknown management action."}})
         if path.startswith("/m/") and method == "GET":
             return _serve_manage_page(path[len("/m/"):].strip("/").split("/")[0])
+        invite_path = re.fullmatch(r"/invite/(bk_[a-f0-9]{16})/?", path)
+        if invite_path:
+            return _calendar_invite_management(event, invite_path[1], method, ip)
         if path.startswith("/receipt/") and method == "GET":
             if path.endswith("/ics"):
                 return _serve_receipt_ics(path[len("/receipt/"):-len("/ics")].strip("/"))

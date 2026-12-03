@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import time
 from datetime import datetime, timedelta, timezone
+from html import escape
 from zoneinfo import ZoneInfo
 
 from . import availability as av
+from . import config
 from . import dapier as dapier_mod
 from . import emailer
 from . import models
@@ -168,9 +170,19 @@ def _existing_for_limits(window_lo: str, window_hi: str) -> list[dict]:
     return bookings
 
 
+def calendar_invite_url(booking_id: str) -> str:
+    base_url = (store.get_host().get("public_base_url") or config.SITE_URL).rstrip("/")
+    return f"{base_url}/invite/{booking_id}"
+
+
+def _append_calendar_invite_link(description: str, invite_url: str) -> str:
+    link = f'<a href="{escape(invite_url)}">Cancel or reschedule</a>'
+    return f"{description}<br><br>{link}" if description else link
+
+
 def _provider_event_payload(*, event_type: EventType, invitee_name: str, invitee_email: str,
                             notes: str, answers: dict | None, start: datetime, end: datetime,
-                            schedule_tz: str, location_link: str = "") -> dict:
+                            schedule_tz: str, invite_url: str, location_link: str = "") -> dict:
     location = event_type.location_text
     if event_type.location_mode == "fixed_url":
         location = event_type.location_text
@@ -178,9 +190,12 @@ def _provider_event_payload(*, event_type: EventType, invitee_name: str, invitee
         # The Zoom join URL (when one exists) arrives through location_link;
         # without it the invite honestly says the link follows.
         location = "Joining details will be provided separately."
+    agenda = models.format_answers(event_type.questions, answers or {}, notes)[:2000]
+    description = _append_calendar_invite_link(
+        escape(agenda, quote=False).replace("\n", "<br>"), invite_url)
     body: dict = {
         "summary": f"{event_type.title}: {invitee_name}",
-        "description": models.format_answers(event_type.questions, answers or {}, notes)[:2000],
+        "description": description,
         "start": {"dateTime": start.isoformat(), "timeZone": schedule_tz},
         "end": {"dateTime": end.isoformat(), "timeZone": schedule_tz},
         "attendees": [{"email": invitee_email}],
@@ -301,7 +316,8 @@ def create_booking(*, event_type_id: str, duration_min: int, start_iso: str, nam
                "answers": answers or {}, "tz": display_tz}
     fingerprint = security.hash_management_token(canonical_payload(payload))
     operation_id = security.new_id("op_")
-    intended = {**payload, "end": (start + timedelta(minutes=duration_min)).isoformat()}
+    intended = {**payload, "end": (start + timedelta(minutes=duration_min)).isoformat(),
+                "booking_id": security.new_id("bk_")}
     operation = {"id": operation_id, "kind": "create", "idempotency_key": idempotency_key,
                  "payload_fingerprint": fingerprint, "revision_expected": 0,
                  "intended": intended, "provider_correlation": f"create:{operation_id}",
@@ -399,6 +415,7 @@ def create_booking(*, event_type_id: str, duration_min: int, start_iso: str, nam
                                     answers=answers,
                                     start=start, end=end,
                                     schedule_tz=schedule.get("timezone", "Europe/Berlin"),
+                                    invite_url=calendar_invite_url(intended["booking_id"]),
                                     location_link=zoom_meeting.join_url
                                     if zoom_meeting is not None else ""),
             correlation)
@@ -427,7 +444,7 @@ def create_booking(*, event_type_id: str, duration_min: int, start_iso: str, nam
 def _confirm_create(*, operation_id, reservation_id, provider_event, intended,
                     event_type, schedule, display_tz, provider, calendar_id, at,
                     zoom=None, zoom_meeting=None):
-    booking_id = security.new_id("bk_")
+    booking_id = intended.get("booking_id") or security.new_id("bk_")
     zoom_failed = False
     zoom_recovered = False
     if event_type.location_mode == "auto_zoom" and zoom_meeting is None and zoom is not None:
@@ -489,13 +506,7 @@ def _confirm_create(*, operation_id, reservation_id, provider_event, intended,
     if not str(reservation_id).startswith("res_orphan_"):
         store.update_reservation(reservation_id, {"state": "consumed"})
     store.update_operation(operation_id, {"state": "succeeded", "booking_id": booking_id})
-    raw_token, digest = security.new_management_token()
-    from datetime import timedelta as _td
-    store.put_capability(digest, {"booking_id": booking_id, "actions": ["view", "cancel", "reschedule"],
-                                  "created_at": at.isoformat(),
-                                  "expires_at": (at + _td(seconds=365 * 24 * 3600)).isoformat(),
-                                  "expires_epoch": int(at.timestamp()) + 365 * 24 * 3600,
-                                  "revoked": False})
+    raw_token = _issue_management_token(booking, at)
     base_url = (store.get_host().get("public_base_url", "") or "").rstrip("/")
     manage_url = f"{base_url}/m/{raw_token}" if base_url else ""
     _queue_booking_notifications(booking, manage_url=manage_url)
@@ -697,7 +708,7 @@ def _reconcile_reschedule(operation, provider, calendar_id, at, zoom=None) -> di
             except store.ConditionalFailed:
                 return _reconcile_backoff(operation, at)
             _retire_zoom_meeting(zoom, booking, moved_to={
-                "start": new_start, "duration_min": int(intended.get("duration",
+                "start": actual_start, "duration_min": int(intended.get("duration",
                                                                      booking.get("duration_min", 30)))})
             _release_operation_reservation(operation_id)
             store.update_operation(operation_id, {"state": "succeeded", "booking_id": booking["id"]})
@@ -930,6 +941,7 @@ def reschedule_booking(*, booking_id: str, actor: str, expected_revision: int,
         calendar_id = current.get("calendar_ref") or \
             store.get_calendar_connection().get("selected_calendar_id", "")
         own_event = None
+        fetched = None
         if provider and current.get("provider_event_id"):
             try:
                 fetched = provider.get_event(calendar_id, current["provider_event_id"])
@@ -972,14 +984,18 @@ def reschedule_booking(*, booking_id: str, actor: str, expected_revision: int,
         store.release_host_lock(owner)
 
     # The old booking stays effective until the provider update succeeds.
+    schedule_timezone = schedule.get("timezone", "Europe/Berlin")
+    patch = {"start": {"dateTime": new_start.isoformat(), "timeZone": schedule_timezone},
+             "end": {"dateTime": new_end.isoformat(), "timeZone": schedule_timezone}}
+    if fetched is not None:
+        description = fetched.get("description") or ""
+        invite_url = calendar_invite_url(booking_id)
+        if f'href="{escape(invite_url)}"' not in description:
+            patch["description"] = _append_calendar_invite_link(description, invite_url)
     try:
         updated = provider.update_event(
-            calendar_id, current["provider_event_id"],
-            {"start": {"dateTime": new_start.isoformat(),
-                       "timeZone": schedule.get("timezone", "Europe/Berlin")},
-             "end": {"dateTime": new_end.isoformat(),
-                     "timeZone": schedule.get("timezone", "Europe/Berlin")}},
-            expected_version=current.get("provider_version", "")) if provider else {"version": "2"}
+            calendar_id, current["provider_event_id"], patch,
+            expected_version=current.get("provider_version", ""))
     except (UnknownOutcome, ConflictDetected, CalendarError) as exc:
         unknown = isinstance(exc, UnknownOutcome)
         store.update_operation(operation_id, {
@@ -1009,13 +1025,7 @@ def reschedule_booking(*, booking_id: str, actor: str, expected_revision: int,
                                                   "duration_min": duration_min})
     store.suppress_booking_notifications(booking_id)
     store.revoke_booking_capabilities(booking_id)
-    raw_token, digest = security.new_management_token()
-    from datetime import timedelta as _td
-    store.put_capability(digest, {"booking_id": booking_id, "actions": ["view", "cancel", "reschedule"],
-                                  "created_at": at.isoformat(),
-                                  "expires_at": (at + _td(seconds=365 * 24 * 3600)).isoformat(),
-                                  "expires_epoch": int(at.timestamp()) + 365 * 24 * 3600,
-                                  "revoked": False})
+    raw_token = _issue_management_token(current, at)
     base_url = (store.get_host().get("public_base_url", "") or "").rstrip("/")
     manage_url = f"{base_url}/m/{raw_token}" if base_url else ""
     _queue_booking_notifications(store.get_booking(booking_id), kind_prefix="rescheduled",
@@ -1027,6 +1037,33 @@ def reschedule_booking(*, booking_id: str, actor: str, expected_revision: int,
 
 
 # --- invitee capability resolution --------------------------------------------------
+
+def _issue_management_token(booking: dict, at: datetime) -> str:
+    raw_token, digest = security.new_management_token()
+    ttl = config.MANAGEMENT_TOKEN_TTL_SECONDS
+    store.put_capability(digest, {"booking_id": booking["id"],
+                                  "actions": ["view", "cancel", "reschedule"],
+                                  "created_at": at.isoformat(),
+                                  "expires_at": (at + timedelta(seconds=ttl)).isoformat(),
+                                  "expires_epoch": int(at.timestamp()) + ttl,
+                                  "revoked": False})
+    return raw_token
+
+
+def queue_calendar_invite_management_email(booking_id: str) -> bool:
+    """The public invite locator authorizes a message to the booked inbox only."""
+    booking = store.get_booking(booking_id)
+    at = utcnow()
+    if not booking or booking["status"] != "confirmed" or parse_iso(booking["start_iso"]) <= at:
+        return False
+    # A conditional queue write caps duplicate requests across Lambda containers.
+    bucket = int(at.timestamp()) // 600
+    return store.queue_notification_once({
+        "id": f"invite_management_{booking_id}_{bucket}", "booking_id": booking_id,
+        "revision": booking["revision"], "recipient": booking["invitee_email"],
+        "kind": "invite_management", "scheduled_for": at.isoformat(),
+    })
+
 
 def resolve_management_token(raw_token: str):
     """Return (capability, booking) for a valid token, else (None, None).
@@ -1080,6 +1117,11 @@ def _notification_content(item: dict, booking: dict) -> tuple[str, str]:
     if kind == "reminder":
         return (f"Reminder: {title}",
                 f"Reminder: {title} at {when}.\nReference: {booking['reference']}\n")
+    if kind == "invite_management":
+        token = _issue_management_token(booking, utcnow())
+        site_url = (base_url or config.SITE_URL).rstrip("/")
+        return (f"Manage booking: {title}",
+                f"Cancel or reschedule your booking:\n{site_url}/m/{token}\n")
     if kind == "cancellation":
         return (f"Canceled: {title}",
                 f"Your booking has been canceled.\n\nEvent: {title}\nWas: {when}\n"

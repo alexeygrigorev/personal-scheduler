@@ -687,7 +687,7 @@ def revoke_booking_capabilities(booking_id: str, except_hash: str = ""):
 
 # --- notifications ---------------------------------------------------------------
 
-def queue_notification(data: dict) -> dict:
+def queue_notification(data: dict, *, once=False) -> dict:
     from . import security as _security
     from datetime import timedelta
     item = dict(data)
@@ -702,10 +702,22 @@ def queue_notification(data: dict) -> dict:
         scheduled = scheduled.replace(tzinfo=timezone.utc)
     ttl = int((scheduled + timedelta(days=30)).timestamp())
     due = item["status"] == "queued"
-    table().put_item(Item=_item(f"NOTIFICATION#{item['id']}", "META", "notification", item,
-                                gsi1pk="NOTIF_DUE" if due else "NOTIF_OTHER",
-                                gsi1sk=item.get("scheduled_for", ""), ttl=ttl))
+    record = _item(f"NOTIFICATION#{item['id']}", "META", "notification", item,
+                   gsi1pk="NOTIF_DUE" if due else "NOTIF_OTHER",
+                   gsi1sk=item.get("scheduled_for", ""), ttl=ttl)
+    if once:
+        _conditional(table().put_item, Item=record, ConditionExpression="attribute_not_exists(PK)")
+    else:
+        table().put_item(Item=record)
     return item
+
+
+def queue_notification_once(data: dict) -> bool:
+    try:
+        queue_notification(data, once=True)
+    except ConditionalFailed:
+        return False
+    return True
 
 
 def due_notifications(now_iso_str: str, limit: int = 25) -> list[dict]:

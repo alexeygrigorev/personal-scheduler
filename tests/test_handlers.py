@@ -1,6 +1,7 @@
 """Public/admin handler acceptance coverage (spec sections 3, 4, 5, 16)."""
 
 import json
+import re
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -172,6 +173,60 @@ def test_management_cancel_and_ics(live):
     assert "BEGIN:VEVENT" in ics["body"] and token not in ics["body"]
     # The booking is canceled: the file must agree, not re-add it as live.
     assert "STATUS:CANCELLED" in ics["body"]
+
+
+def test_calendar_invite_link_reaches_reschedule_and_cancel_without_sharing_a_token(live):
+    handler = public_handler.lambda_handler
+    result = call(handler, "/api/v1/bookings", method="POST", body={
+        "type": "dtc", "duration": 30, "start": berlin(8, "09:00").isoformat(),
+        "answers": {"discuss": "Scheduler <draft>"},
+        "name": "Ada", "email": "ada@example.com", "idempotency_key": "invite-1"})
+    assert result.statusCode == 201, result.body
+    direct_token = json.loads(result.body)["manage_url"].rsplit("/", 1)[1]
+    event = next(iter(live["provider"].events.values()))
+    assert direct_token not in event["description"]
+    assert "Scheduler &lt;draft&gt;" in event["description"]
+    link = re.search(r'href="https://scheduler.test(/invite/[^"]+)">Cancel or reschedule',
+                     event["description"])
+    assert link
+    invite_path = link[1]
+    download = call(handler, f"/api/v1/manage/{direct_token}/ics")
+    assert f"URL:https://scheduler.test{invite_path}" in download.body.replace("\r\n ", "")
+
+    before_open = len(live["queue"].sent)
+    landing = call(handler, invite_path)
+    assert landing.statusCode == 200 and 'method="post"' in landing.body
+    assert len(live["queue"].sent) == before_open
+    assert "ada@example.com" not in landing.body
+    submitted = call(handler, invite_path, method="POST", body={"email": "other@example.com"})
+    assert submitted.statusCode == 202
+    assert submitted.body == call(handler, "/invite/bk_0000000000000000", method="POST").body
+    assert call(handler, invite_path, method="POST").body == submitted.body
+    assert len(live["queue"].sent) == before_open + 1
+
+    mail = wiring.get()[2]
+    service.process_due_notifications(mail, now=NOW)
+    manage_messages = [message for message in mail.outbox
+                       if message["subject"].startswith("Manage booking:")]
+    assert len(manage_messages) == 1
+    assert manage_messages[0]["to"] == "ada@example.com"
+    token = manage_messages[0]["text"].strip().rsplit("/", 1)[1]
+    assert call(handler, f"/m/{token}").statusCode == 200
+
+    # A scheduler event created before this change gets the link on its
+    # normal update without losing other text already in the description.
+    event["description"] = "Agenda added by the organizer"
+    moved = call(handler, f"/api/v1/manage/{token}/reschedule", method="POST", body={
+        "start": berlin(8, "11:00").isoformat(), "revision": 1,
+        "duration": 30, "idempotency_key": "invite-move-1"})
+    assert moved.statusCode == 200, moved.body
+    assert event["description"].startswith("Agenda added by the organizer")
+    assert event["description"].count(invite_path) == 1
+    new_token = json.loads(moved.body)["manage_url"].rsplit("/", 1)[1]
+    cancel = call(handler, f"/api/v1/manage/{new_token}/cancel", method="POST", body={
+        "revision": 2, "idempotency_key": "invite-cancel-1"})
+    assert cancel.statusCode == 200, cancel.body
+    assert event["status"] == "cancelled"
 
 
 def test_ics_escapes_text_and_carries_dtstamp():
