@@ -629,7 +629,7 @@ def receipt_page(*, operation, booking=None, host_name="", ics_url=""):
 def login_gate(login_url):
     """Signed-out /admin: a quiet sign-in card naming what the console does,
     so the host sees where the click leads before leaving for the provider."""
-    body = (f"<div class=\"login-gate\">"
+    body = (f"<div class=\"login-gate dk-stack\">"
             f"<h1>Host console</h1>"
             f"<a class=\"btn dk-button dk-button--primary\" href=\"{_esc(login_url)}\">Log in</a>"
             f"</div>")

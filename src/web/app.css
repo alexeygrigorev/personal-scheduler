@@ -343,7 +343,7 @@ body.admin .site-head { display: none; }
 
 .centerpiece, .login-gate { max-width: var(--dk-size-panel); }
 .centerpiece { display: grid; gap: var(--dk-gap-control); }
-.login-gate { justify-items: start; align-items: flex-start; }
+.login-gate { align-items: flex-start; }
 
 .manage-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--dk-space-2); }
 .manage-sub { color: var(--dk-text-muted); margin-top: var(--dk-space-1); }
