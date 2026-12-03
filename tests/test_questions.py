@@ -106,7 +106,7 @@ def test_manage_page_a_canceled_booking_offers_no_actions():
     assert "Joining" not in body and "meet.example.com" not in body
     assert "Add to calendar" not in body
     assert "needs the explicit action below" not in body
-    assert "This booking is canceled" in body
+    assert "This booking is canceled" not in body
 
 
 def test_manage_page_a_pending_cancellation_is_not_rearmed():
@@ -125,21 +125,19 @@ def test_manage_page_a_pending_cancellation_is_not_rearmed():
     assert "Cancellation pending" in body
     assert "cancellation pending" not in body  # the headline may not echo the badge
     assert 'id="cancel-form"' not in body
-    assert "A cancellation is being processed" in body
-    assert "No action is needed." in body
+    assert "This page refreshes automatically." in body
     assert 'id="reschedule-form"' in body
     # The lock lives on the control it constrains: a disabled submit plus a
     # hint that names when composing a new time becomes possible again.
-    assert '<button type="submit" class="btn" disabled>Reschedule</button>' in body
+    assert 'disabled>Reschedule</button>' in body
     # The config carries the pending flag so manage.js can start its settle
     # watcher on load and keep the note's outcome promise without a refresh.
     assert '"pendingCancel": true' in body
-    assert "Rescheduling opens once the cancellation lands." in body
+    assert "Wait for the cancellation to finish." in body
     # The closing note may not point at actions either: the cancel card below
     # offers none, and the note carries the outcome promise instead.
     assert "needs the explicit action below" not in body
     assert "rescheduling waits until it lands" not in body
-    assert "this page will reflect the outcome when it lands" in body
 
 
 def test_admin_rejects_an_invalid_question_configuration(table):

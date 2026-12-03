@@ -449,16 +449,19 @@
       // overview should point forward instead of dead-ending.
       panel.appendChild(emptyPanel("No upcoming bookings"));
     }
+    const upcomingList = el("ul");
+    upcomingList.className = "next-booking-list";
     for (const b of list) {
-      const row = el("div");
+      const row = el("li");
       row.className = "next-booking-row";
       const when = el("strong", fmtWhen(b.start_iso));
       row.appendChild(when);
       const who = el("span", `${b.invitee_name || ""} · ${titles.get(b.event_type_id) || b.event_type_id}`);
       who.className = "cell-break";
       row.appendChild(who);
-      panel.appendChild(row);
+      upcomingList.appendChild(row);
     }
+    if (list.length) panel.appendChild(upcomingList);
     if (upcoming && (upcoming.bookings || []).length > 5) {
       const more = el("button", "View all bookings");
       more.className = "btn sm secondary dk-button dk-button--secondary dk-button--sm";
@@ -951,7 +954,7 @@
       if (!dirty) return true;
       if (!discardArmed) {
         discardArmed = true;
-        note.textContent = "Close again to discard unsaved changes.";
+        note.textContent = "Unsaved changes. Close again to discard.";
         note.classList.add("error", "visible");
         clearTimeout(disarmTimer);
         disarmTimer = setTimeout(() => {
@@ -1328,7 +1331,7 @@
       if (!dirty) return true;
       if (!discardArmed) {
         discardArmed = true;
-        note.textContent = "Close again to discard unsaved changes.";
+        note.textContent = "Unsaved changes. Close again to discard.";
         note.classList.add("error", "visible");
         clearTimeout(disarmTimer);
         disarmTimer = setTimeout(() => {
@@ -1433,8 +1436,7 @@
     box.innerHTML = "";
     const bookings = data.bookings || [];
     if (!bookings.length) {
-      box.appendChild(emptyPanel("No confirmed bookings yet.",
-        "Confirmed bookings appear here with their manage actions."));
+      box.appendChild(emptyPanel("No confirmed bookings"));
       return;
     }
     const { wrap, tbody } = tableView([["When", "col-fit"], ["Type", "col-type"], ["Invitee", "col-name"], ["Status", "col-fit"], ["", "col-actions"]]);
@@ -1553,11 +1555,11 @@
     const form = el("form");
     form.className = "admin-form";
     const fields = [
-      ["display_name", "Display name", "Shown as the host on public pages."],
-      ["timezone", "Timezone", "Zone the schedule and admin times follow."],
-      ["public_base_url", "Public base URL", "Canonical origin visitors will see."],
+      ["display_name", "Display name"],
+      ["timezone", "Timezone"],
+      ["public_base_url", "Public base URL"],
       ["contact_fallback", "Contact fallback", "Shown when booking is paused."],
-      ["host_notification_email", "Host notification email", "Where new-booking notices go."],
+      ["host_notification_email", "Host notification email"],
     ];
     let zones = [];
     try { zones = JSON.parse(root.dataset.config || "{}").zones || []; } catch (err) { zones = []; }
@@ -1611,7 +1613,7 @@
       }
       wrap.appendChild(lab);
       wrap.appendChild(input);
-      wrap.appendChild(el("span", hint)).className = "hint";
+      if (hint) wrap.appendChild(el("span", hint)).className = "hint";
       // The failing field describes its own error, like the booking form:
       // the verdict sits under the input, and typing withdraws the flag.
       const fieldError = el("span");
@@ -1627,7 +1629,7 @@
     const save = el("button", "Save settings");
     save.type = "submit";
     save.className = "btn dk-button dk-button--primary";
-    const note = el("span", "Saved");
+    const note = el("span");
     note.className = "saved-note";
     note.setAttribute("role", "status");
     // Button and verdict live in a .form-actions flex row like every other

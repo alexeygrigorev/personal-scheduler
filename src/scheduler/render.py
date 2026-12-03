@@ -3,9 +3,11 @@ API; these shells carry public configuration only — never busy intervals,
 provider ids, tokens, or credentials."""
 
 import base64
+import hashlib
 import html as html_lib
 import json
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -42,6 +44,12 @@ def asset_response(name):
     if binary:
         response["isBase64Encoded"] = True
     return response
+
+
+@lru_cache(maxsize=None)
+def _asset_url(name):
+    version = hashlib.sha256((WEB_DIR / name).read_bytes()).hexdigest()[:12]
+    return f"/assets/{name}?v={version}"
 
 
 def _esc(value):
@@ -102,7 +110,7 @@ def shell(title, body, *, scripts=(), brand_name=None, head_side="", main_class=
                 'href="/auth/login?next=%2Fadmin">Admin log in</a></div>')
     else:
         side = ""
-    tags = "\n".join(f'<script src="/assets/{name}" defer></script>' for name in scripts)
+    tags = "\n".join(f'<script src="{_asset_url(name)}" defer></script>' for name in scripts)
     favicon = ("<link rel=\"icon\" href=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' "
                "viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' "
                "stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='17' rx='2'/%3E"
@@ -119,9 +127,9 @@ def shell(title, body, *, scripts=(), brand_name=None, head_side="", main_class=
             f"<meta name=\"color-scheme\" content=\"light dark\">\n"
             f"{favicon}\n"
             f"<title>{_esc(title)}</title>\n"
-            f"<script src=\"/assets/theme.js\"></script>\n"
-            f"<link rel=\"stylesheet\" href=\"/assets/dakit/dakit.css\">\n"
-            f"<link rel=\"stylesheet\" href=\"/assets/app.css\">\n{tags}{head_extra}\n</head>\n"
+            f"<script src=\"{_asset_url('theme.js')}\"></script>\n"
+            f"<link rel=\"stylesheet\" href=\"{_asset_url('dakit/dakit.css')}\">\n"
+            f"<link rel=\"stylesheet\" href=\"{_asset_url('app.css')}\">\n{tags}{head_extra}\n</head>\n"
             f"<body{body_cls}>\n<a class=\"skip\" href=\"#main\">Skip to content</a>\n"
             f"<header class=\"site-head\"><div class=\"wrap\">"
             f"<a class=\"brand\" href=\"/\"><span class=\"brand-mark\">{mark}</span>"
@@ -431,7 +439,7 @@ def manage_page(*, booking, token, ics_url, durations, event_title="", host_name
                 questions=None):
     status = booking.get("status", "")
     pending = booking.get("pending_action", "")
-    headline = {"confirmed": "Booking confirmed", "canceled": "Booking canceled"}.get(status, "Booking")
+    headline = "Booking canceled" if status == "canceled" else "Manage booking"
     # Color-coded at a glance, same badge language the admin console uses:
     # green = live booking, red = canceled, amber = a cancel is in flight.
     # The badge alone names the in-flight state — the headline keeps the
@@ -440,16 +448,8 @@ def manage_page(*, booking, token, ics_url, durations, event_title="", host_name
         status_badge = '<span class="badge warn dk-badge dk-badge--warning">Cancellation pending</span>'
     elif status == "confirmed":
         status_badge = '<span class="badge ok dk-badge dk-badge--success">Confirmed</span>'
-    elif status == "canceled":
-        status_badge = '<span class="badge danger dk-badge dk-badge--danger">Canceled</span>'
     else:
         status_badge = ""
-    what_bits = []
-    if event_title:
-        what_bits.append(event_title)
-    if host_name:
-        what = duration_label(booking.get("duration_min") or 30) + " with " + host_name
-        what_bits.append(what)
     duration_options = "".join(
         f"<option value=\"{m}\"{' selected' if m == booking.get('duration_min') else ''}>"
         f"{_esc(duration_label(m))}</option>" for m in durations)
@@ -457,7 +457,7 @@ def manage_page(*, booking, token, ics_url, durations, event_title="", host_name
     # the form says so on its own submit button instead of letting the
     # visitor compose a change that cannot save.
     resched_locked = pending == "cancel"
-    lock_hint = ('<span class="hint">Cancellation in progress.</span>'
+    lock_hint = ('<span class="hint">Wait for the cancellation to finish.</span>'
                  if resched_locked else "")
     lock_disabled = " disabled" if resched_locked else ""
     reschedule = ""
@@ -480,9 +480,9 @@ def manage_page(*, booking, token, ics_url, durations, event_title="", host_name
 <!-- novalidate: min/required are enforced in manage.js so the failure speaks
      through the styled status line, not a native bubble. -->
 <form id="reschedule-form" novalidate>
-<div class="field"><label class="dk-label" for="resched-start">New start</label>
-<input class="dk-input" id="resched-start" type="datetime-local" value="{_esc(start_value)}" required>
-<span class="hint">Time zone: {_esc(tz_label)}.</span>
+<div class="field"><label class="dk-label" for="resched-start">New start ({_esc(tz_label)})</label>
+<input class="dk-input" id="resched-start" type="datetime-local" value="{_esc(start_value)}"
+ aria-describedby="resched-preview" required>
 <span class="hint" id="resched-preview" aria-live="polite"></span></div>
 <div class="field"><label class="dk-label" for="resched-duration">Duration</label>
 <select class="dk-select" id="resched-duration">{duration_options}</select></div>
@@ -527,7 +527,7 @@ def manage_page(*, booking, token, ics_url, durations, event_title="", host_name
 <div class="narrow">
 <div class="panel manage-panel dk-card">
 <div class="manage-head"><h1>{_esc(headline)}</h1>{status_badge}</div>
-{'<p class="manage-sub">' + _esc(" · ".join(what_bits)) + "</p>" if what_bits else ""}
+{'<p class="manage-sub">' + _esc(event_title) + "</p>" if event_title else ""}
 <div class="manage-summary">
 <div class="row-line"><span class="label">Reference</span><span class="ref-chip dk-chip">{_esc(booking.get('reference', ''))}</span></div>
 <div class="row-line"><span class="label">When</span><span>{_human_when(booking)}</span></div>
@@ -535,15 +535,14 @@ def manage_page(*, booking, token, ics_url, durations, event_title="", host_name
 </div>
 {ics_button}
 {_answers_block(questions or [], booking)}
-{_status_box('manage-status', '')}
+{_status_box('manage-status', 'This page refreshes automatically.' if pending == 'cancel' else '')}
 </div>
 {reschedule}
 {cancel}
 </div>
 </div>"""
     return http.html_response(200, shell(headline, body, scripts=("manage.js",),
-                                         brand_name=host_name or None,
-                                         tz_note=f"Times shown in {display_tz if tz_ok else 'UTC'}"))
+                                         brand_name=host_name or None))
 
 
 def receipt_page(*, operation, booking=None, host_name="", ics_url=""):

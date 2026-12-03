@@ -1,5 +1,6 @@
 """Receipt page content fidelity: joining details must travel with the
 receipt, in the three conference states the store can produce."""
+import hashlib
 import re
 
 from scheduler import render
@@ -86,6 +87,9 @@ def test_print_stylesheet_strips_the_sheet_to_the_record():
 def test_pages_load_dakit_styles_and_theme_boot():
     response = _receipt({"link": "https://meet.example.com/bk-0f41"})
     html = response["body"]
+    for asset in ("theme.js", "dakit/dakit.css", "app.css"):
+        digest = hashlib.sha256((render.WEB_DIR / asset).read_bytes()).hexdigest()[:12]
+        assert f"/assets/{asset}?v={digest}" in html
     assert html.index('/assets/theme.js') < html.index('/assets/dakit/dakit.css')
     assert html.index('/assets/dakit/dakit.css') < html.index('/assets/app.css')
     assert 'name="color-scheme" content="light dark"' in html

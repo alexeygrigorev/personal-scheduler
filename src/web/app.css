@@ -121,6 +121,7 @@ body.admin .site-head { display: none; }
 .info-panel:has(> .info-desc:empty):not(:has(fieldset)) { display: none; }
 .info-panel fieldset { margin-top: var(--dk-gap-control); }
 .info-panel legend { margin-bottom: var(--dk-space-2); font-weight: var(--dk-weight-bold); }
+.segmented .dk-tab { position: relative; }
 .segmented label:has(input:checked) {
   border-color: var(--dk-border-default);
   background: var(--dk-tabs-selected);
@@ -252,6 +253,7 @@ body.admin .site-head { display: none; }
   color: var(--dk-accent-default);
 }
 
+.day-grid .empty-cell .dk-button { min-width: var(--dk-size-touch); }
 .day-grid .empty-cell {
   grid-column: 1 / -1;
   display: flex;
@@ -355,6 +357,7 @@ body.admin .site-head { display: none; }
 }
 
 .manage-summary .row-line:last-child, .manage-answers .answer:last-child { border-bottom: 0; }
+.manage-summary .ref-chip { justify-self: start; }
 .manage-summary .label, .manage-answers .q {
   color: var(--dk-text-muted);
   font-size: var(--dk-text-sm);
@@ -372,7 +375,7 @@ body.admin .site-head { display: none; }
   margin-bottom: var(--dk-gap-block);
 }
 
-.join-link, .cell-break, .whoami, .conn-line { overflow-wrap: anywhere; min-width: 0; }
+.join-link, .cell-break, .invitee-main, .whoami, .conn-line { overflow-wrap: anywhere; min-width: 0; }
 
 .admin-header { align-items: center; }
 .admin-account { color: var(--dk-text-muted); font-size: var(--dk-text-sm); }
@@ -383,9 +386,11 @@ body.admin .site-head { display: none; }
 .panel-head h2, .conn-line, .admin-form h2 { margin: 0; }
 .conn-picker .dk-select { width: min(100%, var(--dk-size-menu)); }
 .conn-picker .dk-label { margin: 0; }
+.saved-note:not(.visible) { display: none; }
 .saved-note { color: var(--dk-success-text); font-size: var(--dk-text-sm); }
 .saved-note.error { color: var(--dk-danger-text); }
 .empty-state.error { align-items: center; }
+.next-booking-list { margin: 0; padding: 0; list-style: none; }
 .next-booking-row {
   display: flex;
   flex-wrap: wrap;

@@ -276,7 +276,7 @@
         hour12: localStorage.getItem("sched_clock") === "12",
         timeZone: zone,
       });
-      previewEl.textContent = `→ ${shown} (${zone})`;
+      previewEl.textContent = shown;
     }
     startInput.addEventListener("input", () => {
       // Editing the field says the submitted start is no longer the one under
