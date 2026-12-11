@@ -12,7 +12,7 @@ issuer's device grant directly (`https://oauth.dtcdev.click`, client
 ## Install
 
 ```bash
-uv sync          # installs the shared sign-in client too (dtc-shared-auth)
+uv sync --extra cli   # also installs dtc-shared-auth, the shared sign-in client
 python cli/sched.py --help
 alias sched='python /path/to/personal-scheduler/cli/sched.py'
 ```

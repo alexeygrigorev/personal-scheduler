@@ -13,7 +13,11 @@ jobs:
       - uses: astral-sh/setup-uv@v5
 
       - name: Install dependencies
-        run: uv sync
+        # The `cli` extra carries dtc-shared-auth (DataTalksClub/auth's
+        # shared sign-in client), which cli/sched.py reuses and the CLI
+        # tests import. It stays out of the Lambda bundle: `make build`
+        # exports default dependencies only.
+        run: uv sync --extra cli
 
       - name: Run tests
         run: make test
