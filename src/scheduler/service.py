@@ -194,7 +194,7 @@ def _provider_event_payload(*, event_type: EventType, invitee_name: str, invitee
     description = _append_calendar_invite_link(
         escape(agenda, quote=False).replace("\n", "<br>"), invite_url)
     body: dict = {
-        "summary": f"{event_type.title}: {invitee_name}",
+        "summary": f"{invitee_name} ({event_type.title})",
         "description": description,
         "start": {"dateTime": start.isoformat(), "timeZone": schedule_tz},
         "end": {"dateTime": end.isoformat(), "timeZone": schedule_tz},

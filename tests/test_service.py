@@ -384,3 +384,45 @@ def test_zoom_failure_on_cancel_never_rolls_the_cancellation_back(env):
                                     expected_revision=1, idempotency_key="zoom-cancel-x2",
                                     provider=env.provider, zoom=zoom, now=NOW)
     assert result["status"] == "canceled"  # calendar is authoritative
+
+
+def test_calendar_summary_is_person_first_with_full_type_title(env):
+    """Synthetic regression: calendar summary is 'Invitee (Full Type Title)'."""
+    created = book(env, name="Synthetic Person", email="synthetic.person@example.com",
+                   answers={"discuss": "Synthetic agenda entry"},
+                   start_iso=berlin(6, 10, "11:00").isoformat(),
+                   idempotency_key="person-first-1")
+    assert created["status"] == "confirmed"
+    event = next(iter(env.provider.events.values()))
+    assert event["summary"] == "Synthetic Person (DataTalks.Club — General Chat)"
+
+
+def test_provider_payload_builds_person_first_summary():
+    """Unit regression on the shared formatter with synthetic data."""
+    from scheduler.models import EventType
+    event_type = EventType(id="synthetic", slug="synthetic",
+                           title="Synthetic Type Title — Office Hours")
+    payload = service._provider_event_payload(
+        event_type=event_type, invitee_name="Synthetic Person",
+        invitee_email="synthetic.person@example.com", notes="",
+        answers={}, start=berlin(6, 10, "09:00"), end=berlin(6, 10, "09:30"),
+        schedule_tz="Europe/Berlin", invite_url="https://scheduler.test/invite/bk_synthetic")
+    assert payload["summary"] == "Synthetic Person (Synthetic Type Title — Office Hours)"
+
+
+def test_reschedule_leaves_existing_calendar_summary_untouched(env):
+    """Rescheduling moves times but never rewrites the booked event summary."""
+    created = book(env, name="Synthetic Person", email="synthetic.person@example.com",
+                   answers={"discuss": "Synthetic agenda entry"},
+                   start_iso=berlin(6, 10, "14:00").isoformat(),
+                   idempotency_key="person-first-resched")
+    booking = store.get_booking_by_reference(created["booking"]["reference"])
+    before = dict(env.provider.events[booking["provider_event_id"]])
+    assert before["summary"] == "Synthetic Person (DataTalks.Club — General Chat)"
+    moved = service.reschedule_booking(
+        booking_id=booking["id"], actor="invitee", expected_revision=1,
+        new_start_iso=berlin(6, 10, "10:00").isoformat(), new_duration_min=30,
+        idempotency_key="person-first-resched-2", provider=env.provider, now=NOW)
+    assert moved["status"] == "rescheduled"
+    after = env.provider.events[booking["provider_event_id"]]
+    assert after["summary"] == before["summary"]
