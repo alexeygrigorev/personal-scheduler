@@ -13,8 +13,8 @@ issuer's device grant directly (`https://oauth.dtcdev.click`, client
 
 ```bash
 uv sync --extra cli   # also installs dtc-shared-auth, the shared sign-in client
-python cli/sched.py --help
-alias sched='python /path/to/personal-scheduler/cli/sched.py'
+uv run --extra cli python cli/sched.py --help
+alias sched='uv run --extra cli python /path/to/personal-scheduler/cli/sched.py'
 ```
 
 The sign-in client lives in `DataTalksClub/auth` and is reused here, not
@@ -79,6 +79,19 @@ examples. Every command takes `--json` for machine-readable output and
 
 Taking a type off the site never deletes it (`disabled`, not delete), so
 existing bookings and calendar events keep resolving.
+
+Location follows the same five modes the API validates (`fixed_text`,
+`fixed_url`, `auto_zoom`, `auto_meet`, `provided_later`); anything else
+is rejected before any request is sent. `--location-text` carries the
+fixed address or URL and is relevant with `fixed_text`/`fixed_url` — with
+an automatic mode the meeting link is generated. Example, mirroring the
+console-created 30-minute course chat on automatic Zoom:
+
+```bash
+sched types create --title "Course chat" --slug course-chat --duration 30 \
+  --visibility listed --location-mode auto_zoom
+sched types update course-chat --location-mode auto_zoom
+```
 
 ## Operators (allowlist)
 

@@ -219,6 +219,34 @@ def test_login_uses_the_shared_client_with_the_scheduler_resource(
     assert "orin@datatalks.club" in capsys.readouterr().out
 
 
+def test_types_create_auto_zoom_passes_location_mode(monkeypatch, tmp_path, capsys):
+    """Parity with the console: a 30-minute course chat on automatic Zoom
+    sends location_mode=auto_zoom to the existing admin API (no new route)."""
+    cli = load_cli(monkeypatch, tmp_path)
+    created = {"id": "et_zoom", "slug": "course-chat", "title": "Course chat",
+               "visibility": "listed", "duration_mode": "fixed",
+               "fixed_duration_min": 30, "location_mode": "auto_zoom",
+               "location_text": "", "version": 1}
+    fake = FakeApi({("POST", "/admin/api/event-types"): (201, created)})
+    fake.error_class = cli.ApiError
+    monkeypatch.setattr(cli, "api", fake)
+
+    assert cli.main(["types", "create", "--title", "Course chat",
+                     "--slug", "course-chat", "--duration", "30",
+                     "--visibility", "listed",
+                     "--location-mode", "auto_zoom"]) == 0
+    method, route, body = fake.calls[-1]
+    assert (method, route) == ("POST", "/admin/api/event-types")
+    assert body["location_mode"] == "auto_zoom"
+    assert body["fixed_duration_min"] == 30
+
+    # The API's five modes are enforced client-side too.
+    with __import__("pytest").raises(SystemExit) as exc:
+        cli.main(["types", "create", "--title", "Bad", "--slug", "bad",
+                  "--location-mode", "zoom"])
+    assert exc.value.code == 2
+
+
 def test_login_reports_an_unregistered_resource(monkeypatch, tmp_path, capsys):
     """Until DataTalksClub/auth registers the scheduler resource, the shared
     start failure names the fix instead of a bare HTTP status — both as an

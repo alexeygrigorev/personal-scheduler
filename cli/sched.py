@@ -28,9 +28,12 @@ Usage:
     sched.py status [--json]
     sched.py types list [--json]
     sched.py types create --title T --slug S [--duration N | --durations 30,60]
-                         [--visibility listed|unlisted] [--description D] [--json]
+                         [--visibility listed|unlisted] [--description D]
+                         [--location-mode fixed_text|fixed_url|auto_zoom|auto_meet|provided_later]
+                         [--location-text T] [--json]
     sched.py types update ID [--title T] [--slug S] [--visibility V]
-                             [--duration N] [--description D] [--json]
+                             [--location-mode M] [--location-text T]
+                             [--duration N | --durations 30,60] [--description D] [--json]
     sched.py types disable ID [--json]
     sched.py availability get [--json]
     sched.py availability set (--file schedule.json | --windows JSON [--timezone TZ]) [--json]
@@ -60,6 +63,10 @@ from pathlib import Path
 PROG = "sched"
 DEFAULT_URL = "https://scheduler.dtcdev.click"
 DEFAULT_ISSUER = "https://oauth.dtcdev.click"
+
+# Mirrors the API's LOCATION_MODES (src/scheduler/models.py): the server
+# rejects anything else, so argparse enforces the same set client-side.
+LOCATION_MODES = ("fixed_text", "fixed_url", "auto_zoom", "auto_meet", "provided_later")
 
 
 def _shared_client():
@@ -543,6 +550,15 @@ def cmd_types_create(args):
             body["fixed_duration_min"] = fixed
         else:
             body["allowed_durations"] = allowed
+        if args.location_mode is not None:
+            body["location_mode"] = args.location_mode
+        if args.location_text is not None:
+            body["location_text"] = args.location_text
+        if (args.location_mode in ("auto_zoom", "auto_meet", "provided_later")
+                and args.location_text):
+            print("Note: with an automatic/location-later mode the meeting link is "
+                  "generated; location text is kept on the type but not used as the link.",
+                  file=sys.stderr)
         created = api(url, profile, "POST", "/admin/api/event-types", body)
     except AuthError as exc:
         return report_auth(str(exc), args.json)
@@ -561,7 +577,8 @@ def cmd_types_update(args):
     try:
         current = find_type(url, profile, args.ref)
         body = {"expected_version": current.get("version", 0)}
-        for key in ("title", "slug", "description", "visibility", "location_text"):
+        for key in ("title", "slug", "description", "visibility",
+                    "location_mode", "location_text"):
             value = getattr(args, key, None)
             if value is not None:
                 body[key] = value
@@ -576,6 +593,11 @@ def cmd_types_update(args):
         if len(body) == 1:
             print("Nothing to change.", file=sys.stderr)
             return EXIT_USAGE
+        if (args.location_mode in ("auto_zoom", "auto_meet", "provided_later")
+                and args.location_text):
+            print("Note: with an automatic/location-later mode the meeting link is "
+                  "generated; location text is kept on the type but not used as the link.",
+                  file=sys.stderr)
         updated = api(url, profile, "PUT", f"/admin/api/event-types/{current['id']}", body)
     except AuthError as exc:
         return report_auth(str(exc), args.json)
@@ -734,6 +756,15 @@ def add_common(parser):
     parser.add_argument("--json", action="store_true", help="Machine-readable output")
 
 
+def add_location_args(parser):
+    parser.add_argument("--location-mode", dest="location_mode", default=None,
+                        choices=LOCATION_MODES,
+                        help="Where the meeting happens; auto_zoom/auto_meet "
+                             "generate the link, provided_later fills it in afterwards")
+    parser.add_argument("--location-text", dest="location_text", default=None,
+                        help="Fixed address or URL (used with fixed_text/fixed_url)")
+
+
 def add_duration_args(parser):
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--duration", type=int, default=None,
@@ -778,6 +809,7 @@ def build_parser():
     tcreate.add_argument("--visibility", default="unlisted",
                          choices=["listed", "unlisted", "disabled"])
     tcreate.add_argument("--description", default="")
+    add_location_args(tcreate)
     add_duration_args(tcreate)
     tcreate.set_defaults(func=cmd_types_create)
 
@@ -789,7 +821,7 @@ def build_parser():
     tupdate.add_argument("--visibility", default=None,
                          choices=["listed", "unlisted", "disabled"])
     tupdate.add_argument("--description", default=None)
-    tupdate.add_argument("--location-text", dest="location_text", default=None)
+    add_location_args(tupdate)
     add_duration_args(tupdate)
     tupdate.set_defaults(func=cmd_types_update)
 
