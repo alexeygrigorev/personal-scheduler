@@ -323,9 +323,12 @@ def test_admin_auth_boundary(live):
     # The gate's own Log in button is the action here; the public pages'
     # header button is suppressed so the page never says it twice.
     assert "Admin log in" not in gate["body"]
-    # Deep links keep the silent redirect so the `next` target survives.
+    # Deep API links answer JSON 401 so the CLI (and the console fetch
+    # layer) can react without chasing a login redirect; page deep links
+    # keep the silent redirect so the `next` target survives.
     deep = call(admin_handler.lambda_handler, "/admin/api/overview")
-    assert deep.statusCode == 302
+    assert deep.statusCode == 401
+    assert json.loads(deep["body"])["error"]["code"] == "sign_in_required"
     member = call(admin_handler.lambda_handler, "/admin",
                   cookies=[admin_session("member@datatalks.club")])
     assert member.statusCode == 403

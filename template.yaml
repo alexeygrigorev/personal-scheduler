@@ -22,8 +22,8 @@ Parameters:
     Type: String
   RootAdmin:
     Type: String
-    Default: alexey@datatalks.club
-    Description: Bootstrap owner, admin of the scheduler before any grant exists.
+    Default: alexey@datatalks.club,orin@datatalks.club
+    Description: Bootstrap owners, admin of the scheduler before any grant exists. Comma-separated; everyone else is authorized through the host allowlist in the table.
   EmailSender:
     Type: String
     Default: scheduler@datatalks.club

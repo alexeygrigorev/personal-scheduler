@@ -6,9 +6,13 @@ requires-python = ">=3.12"
 
 # What has to be packaged into the Lambda. `make build` exports exactly this set
 # to src/requirements.txt for SAM; that file is generated, never edited.
+# dtc-shared-auth is DataTalksClub/auth's dtc_device_login: the shared-issuer
+# sign-in client every DTC CLI reuses (`sched login`, like `dapier auth login`).
+# Only cli/ imports it; the Lambda bundle carries it unused, as in dapier.
 dependencies = [
     "PyJWT[crypto]==2.10.1",
     "tzdata>=2025.2",
+    "dtc-shared-auth @ git+https://github.com/DataTalksClub/auth.git",
 ]
 
 [dependency-groups]

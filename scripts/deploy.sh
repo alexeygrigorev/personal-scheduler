@@ -17,6 +17,11 @@ AUTH_CLIENT_ID="${AUTH_CLIENT_ID:-$(auth_output PersonalSchedulerClientId)}"
 AUTH_ISSUER="${AUTH_ISSUER:-$(auth_output IssuerUrl)}"
 AUTH_JWKS_URL="${AUTH_JWKS_URL:-$(auth_output JwksUrl)}"
 CERT_ARN="${CERT_ARN:-arn:aws:acm:eu-west-1:817685572750:certificate/c13e30c0-f10d-43f2-9bb3-d9b3f60d0b45}"
+# Scheduler operators through the existing deploy/config lifecycle: Alexey
+# (host) plus Orin, explicitly authorized by Alexey for complementary
+# scheduler management through the same admin operations — no second host,
+# no calendar change. Overridable per deploy.
+ROOT_ADMIN="${ROOT_ADMIN:-alexey@datatalks.club,orin@datatalks.club}"
 overrides=(
   DomainName=scheduler.dtcdev.click
   DomainCertificateArn="$CERT_ARN"
@@ -25,6 +30,6 @@ overrides=(
   AuthClientId="$AUTH_CLIENT_ID"
   AuthIssuer="$AUTH_ISSUER"
   AuthJwksUrl="$AUTH_JWKS_URL"
-  RootAdmin=alexey@datatalks.club
+  RootAdmin="$ROOT_ADMIN"
 )
 sam deploy --config-env sandbox --parameter-overrides "${overrides[@]}" "$@"

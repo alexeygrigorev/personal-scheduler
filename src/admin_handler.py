@@ -10,7 +10,7 @@ import logging
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 
-from scheduler import config, http, oidc, render, security, service, store, wiring
+from scheduler import bearer, config, http, oidc, render, security, service, store, wiring
 from scheduler.calendar import AuthLost, CalendarError
 from scheduler.dapier import DapierError, GrantDenied
 from scheduler.http import HttpError
@@ -20,7 +20,16 @@ logging.getLogger().setLevel(logging.INFO)
 
 
 def _signed_in(event):
-    return security.session_email(http.cookie(event, config.SESSION_COOKIE))
+    """The authenticated address, browser or CLI.
+
+    Cookies carry the Cognito-code-exchange session; ``Authorization:
+    Bearer`` carries a shared-issuer access token (the CLI's device-grant
+    sign-in). Either proves identity only — the allowlist below authorizes.
+    """
+    email = security.session_email(http.cookie(event, config.SESSION_COOKIE))
+    if email:
+        return email
+    return bearer.email_from_bearer(event)
 
 
 def _login(event):
@@ -183,6 +192,11 @@ def _admin_api(event, segments, method, email):
         _require_same_origin(event)
         store.delete_block(segments[1])
         return http.json_response(200, {"ok": True})
+    if segments == ["whoami"] and method == "GET":
+        # The CLI's identity probe: same gate as every admin route, so a
+        # 200 here also proves the allowlist, not just the signature.
+        return http.json_response(200, {"email": email, "admin": True,
+                                        "site": config.SITE_URL})
     if segments == ["bookings"] and method == "GET":
         query = http.query(event)
         now = datetime.now(timezone.utc)
@@ -396,6 +410,13 @@ def lambda_handler(event, _context):
         if not email:
             if path == "/admin/api/zoom/connect" and http.method(event) == "POST":
                 raise HttpError(401, "sign_in_required", "Refresh the page and sign in again.")
+            if path.startswith("/admin/api/"):
+                # API callers (the CLI, the console fetch layer) speak JSON:
+                # a 302 to the login would read as a success with an HTML
+                # body. The console already surfaces non-ok JSON as
+                # "refresh the page and sign in again".
+                return http.json_response(401, {"error": {"code": "sign_in_required",
+                                                          "message": "Sign in again."}})
             # The console's front door shows where the click leads instead of
             # bouncing through two redirects to the identity provider; deep
             # links keep the silent redirect so the `next` target survives.
