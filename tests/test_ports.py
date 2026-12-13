@@ -103,3 +103,34 @@ def test_email_outbox_and_injected_failure():
         port.send(to="a@example.com", subject="s", text="b")
     message_id = port.send(to="a@example.com", subject="s", text="b")
     assert port.outbox[0]["id"] == message_id
+
+
+def test_ses_email_port_auto_converts_plain_text_to_html_and_preserves_explicit_html(monkeypatch):
+    calls = []
+
+    class FakeSes:
+        def send_email(self, **kwargs):
+            calls.append(kwargs)
+            return {"MessageId": "ses-1"}
+
+    monkeypatch.setattr("boto3.client", lambda service, region_name=None: FakeSes())
+    port = emailer.SesEmailPort("noreply@example.com")
+    body = emailer.render_confirmation(
+        event_title="Call <1> & 2",
+        start_human="Mon 14 Dec, 10:00",
+        duration_min=30,
+        timezone_name="CET",
+        joining="https://zoom.us/j/123?pwd=a&b=2",
+        manage_url="https://cal.example.com/m/abc.",
+        reference="REF-1",
+    )
+    assert port.send(to="guest@example.com", subject="Confirmed", text=body) == "ses-1"
+    sent_body = calls[-1]["Message"]["Body"]
+    assert sent_body["Text"]["Data"] == body
+    html_out = sent_body["Html"]["Data"]
+    assert html_out.startswith("<p>Your booking is confirmed.</p>\n<p>Event: Call &lt;1&gt; &amp; 2<br>")
+    assert '<a href="https://zoom.us/j/123?pwd=a&amp;b=2">https://zoom.us/j/123?pwd=a&amp;b=2</a>' in html_out
+    assert '<a href="https://cal.example.com/m/abc">https://cal.example.com/m/abc</a>.' in html_out
+
+    port.send(to="guest@example.com", subject="Custom", text="Fallback", html="<p>Custom <b>HTML</b></p>")
+    assert calls[-1]["Message"]["Body"]["Html"]["Data"] == "<p>Custom <b>HTML</b></p>"

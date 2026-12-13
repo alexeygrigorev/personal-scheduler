@@ -8,6 +8,65 @@ cancels a confirmed meeting — delivery retries while the booking stands.
 
 from __future__ import annotations
 
+import html as html_lib
+import re
+
+_URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
+_TRAILING_PUNCT = ".,;:!?"
+_BRACKET_PAIRS = {")": "(", "]": "[", "}": "{"}
+
+
+def _split_url_trailing(raw_url: str) -> tuple[str, str]:
+    url = raw_url
+    trailing: list[str] = []
+    while url:
+        last = url[-1]
+        if last in _TRAILING_PUNCT:
+            trailing.append(last)
+            url = url[:-1]
+            continue
+        opener = _BRACKET_PAIRS.get(last)
+        if opener and url.count(last) > url.count(opener):
+            trailing.append(last)
+            url = url[:-1]
+            continue
+        break
+    return url, "".join(reversed(trailing))
+
+
+def _linkify_and_escape_line(line: str) -> str:
+    parts: list[str] = []
+    cursor = 0
+    for match in _URL_RE.finditer(line):
+        start, end = match.span()
+        if start > cursor:
+            parts.append(html_lib.escape(line[cursor:start], quote=True))
+        url, trailing = _split_url_trailing(match.group(0))
+        if url:
+            escaped_url = html_lib.escape(url, quote=True)
+            parts.append(f'<a href="{escaped_url}">{escaped_url}</a>')
+        if trailing:
+            parts.append(html_lib.escape(trailing, quote=True))
+        cursor = end
+    if cursor < len(line):
+        parts.append(html_lib.escape(line[cursor:], quote=True))
+    return "".join(parts)
+
+
+def plain_text_to_html(text: str) -> str:
+    """Convert plain-text mail body to HTML (<p>, <br>, clickable links, escaped, no wraps)."""
+    if not text:
+        return ""
+    normalized = str(text).replace("\r\n", "\n").replace("\r", "\n")
+    trimmed = normalized.strip("\n")
+    if not trimmed:
+        return "<p></p>"
+    paragraphs = re.split(r"\n(?:[ \t]*\n)+", trimmed)
+    return "\n".join(
+        f"<p>{'<br>'.join(_linkify_and_escape_line(line) for line in p.split('\n'))}</p>"
+        for p in paragraphs
+    )
+
 
 class EmailError(Exception):
     pass
@@ -45,13 +104,19 @@ class SesEmailPort(EmailPort):
         self.sender = sender
         self.client = boto3.client("ses", region_name=region)
 
-    def send(self, *, to: str, subject: str, text: str, reply_to: str = "") -> str:
+    def send(self, *, to: str, subject: str, text: str, reply_to: str = "", html: str = "") -> str:
+        body: dict[str, dict[str, str]] = {}
+        if text:
+            body["Text"] = {"Data": text, "Charset": "UTF-8"}
+        resolved_html = html or (plain_text_to_html(text) if text else "")
+        if resolved_html:
+            body["Html"] = {"Data": resolved_html, "Charset": "UTF-8"}
         try:
             response = self.client.send_email(
                 Source=self.sender,
                 Destination={"ToAddresses": [to]},
                 Message={"Subject": {"Data": subject, "Charset": "UTF-8"},
-                         "Body": {"Text": {"Data": text, "Charset": "UTF-8"}}},
+                         "Body": body},
                 ReplyToAddresses=[reply_to] if reply_to else [],
             )
             return response["MessageId"]
