@@ -240,6 +240,23 @@ def test_ics_escapes_text_and_carries_dtstamp():
     assert all(len(line) <= 75 for line in ics.split("\r\n"))
 
 
+def test_ics_includes_the_zoom_location_only_for_a_ready_confirmed_meeting():
+    join_url = "https://zoom.us/j/123456789?pwd=" + "a" * 60
+    booking = {
+        "id": "b-zoom-ics", "start_iso": "2026-10-09T07:00:00+00:00",
+        "end_iso": "2026-10-09T07:30:00+00:00", "status": "confirmed",
+        "conference": {"mode": "auto_zoom", "status": "ready", "link": join_url},
+    }
+
+    ics = public_handler._ics_for_booking(booking)
+    assert f"LOCATION:{join_url}\r\n" in ics.replace("\r\n ", "")
+    assert all(len(line.encode("utf-8")) <= 75 for line in ics.split("\r\n"))
+    assert "LOCATION:" not in public_handler._ics_for_booking({**booking, "status": "canceled"})
+    assert "LOCATION:" not in public_handler._ics_for_booking({
+        **booking, "conference": {**booking["conference"], "status": "pending"},
+    })
+
+
 def test_ics_folds_long_multibyte_lines_without_splitting_a_character():
     title = "Quartiersrunde und Ausblick: " + "Schöne neue Termine, " * 6 + "Zürich"
     ics = public_handler._ics_for_booking({

@@ -243,9 +243,14 @@ def _ics_for_booking(booking: dict, *, invite_url: str = "") -> str:
         _ics_fold(f"SUMMARY:{_ics_escape(title)}"),
         f"STATUS:{status}",
     ]
-    if status == "CONFIRMED" and invite_url:
-        lines.extend([_ics_fold(f"URL:{invite_url}"),
-                      _ics_fold(f"DESCRIPTION:Cancel or reschedule: {_ics_escape(invite_url)}")])
+    if status == "CONFIRMED":
+        conference = booking.get("conference") or {}
+        join_url = conference.get("link")
+        if conference.get("mode") == "auto_zoom" and conference.get("status") == "ready" and join_url:
+            lines.append(_ics_fold(f"LOCATION:{_ics_escape(join_url)}"))
+        if invite_url:
+            lines.extend([_ics_fold(f"URL:{invite_url}"),
+                          _ics_fold(f"DESCRIPTION:Cancel or reschedule: {_ics_escape(invite_url)}")])
     lines.extend(["END:VEVENT", "END:VCALENDAR"])
     return "\r\n".join(lines) + "\r\n"
 
